@@ -1,0 +1,25 @@
+name: Deploy to Azure AKS (Stub)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target AKS environment
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - production
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Azure Login (Placeholder)
+        run: echo "Configure azure/login with AZURE_CREDENTIALS secret for AKS deployment."
+      - name: Build & Push Images to ACR (Placeholder)
+        run: echo "Build and push backend, mcp-server, and frontend images to Azure Container Registry."
+      - name: Apply AKS Manifests (Placeholder)
+        run: echo "Deploy to AKS cluster for ${{ inputs.environment }}."
