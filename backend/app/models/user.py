@@ -1,12 +1,16 @@
 """User ORM model for authentication and RBAC."""
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+if TYPE_CHECKING:
+    from app.models.chat_session import ChatSession
+    from app.models.employee import Employee
 
 
 class User(Base):

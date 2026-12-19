@@ -1,12 +1,18 @@
 """Employee ORM model."""
 
 from datetime import date, datetime, timezone
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+if TYPE_CHECKING:
+    from app.models.department import Department
+    from app.models.leave import LeaveBalance, LeaveRequest
+    from app.models.onboarding import OnboardingTask
+    from app.models.user import User
 
 
 class Employee(Base):
