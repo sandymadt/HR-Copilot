@@ -1,118 +1,120 @@
-"""Leave balance and leave request workflow routes."""
+"""Leave Management REST routes with hierarchical RBAC."""
 
 from typing import Optional
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Body, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import RoleGuard, get_current_user
 from app.database import get_db
-from app.models.leave import LeaveRequest
 from app.models.user import User
 from app.schemas.leave import (
-    LeaveBalanceResponse,
-    LeaveRequestCreate,
-    LeaveRequestResponse,
-    LeaveReviewRequest,
+    LeaveApplyRequest,
+    LeaveApproveRequest,
+    LeaveBalanceOut,
+    LeaveCancelRequest,
+    LeaveOut,
+    LeaveRejectRequest,
 )
-from app.security.audit import record_audit_log
+from app.security.rbac import has_min_role
 from app.services.employee_service import EmployeeService
 from app.services.leave_service import LeaveService
-from app.utils.exceptions import AppException, ForbiddenError
+from app.utils.exceptions import UnauthorizedActionError
 
 router = APIRouter(prefix="/leaves", tags=["Leaves"])
 
 
-def _to_leave_response(req: LeaveRequest) -> LeaveRequestResponse:
-    resp = LeaveRequestResponse.model_validate(req)
-    if req.employee:
-        resp.employee_name = req.employee.full_name
-    return resp
-
-
-@router.get("/balances", response_model=list[LeaveBalanceResponse])
-def get_leave_balances(
-    employee_id: Optional[int] = Query(default=None),
-    year: Optional[int] = Query(default=None),
+@router.post("", response_model=LeaveOut, status_code=status.HTTP_201_CREATED)
+async def apply_leave(
+    payload: LeaveApplyRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[LeaveBalanceResponse]:
-    target_emp_id = employee_id
-    if target_emp_id is None:
-        emp = EmployeeService(db).get_employee_by_user_id(current_user.id)
-        if not emp:
-            return []
-        target_emp_id = emp.id
-    elif current_user.role == "employee":
-        own = EmployeeService(db).get_employee_by_user_id(current_user.id)
-        if not own or own.id != target_emp_id:
-            raise ForbiddenError("Employees can only view their own leave balances.")
-
-    balances = LeaveService(db).get_balances(target_emp_id, year=year)
-    return [LeaveBalanceResponse.model_validate(b) for b in balances]
+    db: AsyncSession = Depends(get_db),
+) -> LeaveOut:
+    if not has_min_role(current_user, "HR_EXECUTIVE"):
+        own = await EmployeeService(db).get_employee_by_user_id(current_user.id)
+        if not own or own.emp_id.upper() != payload.employee_id.strip().upper():
+            raise UnauthorizedActionError("Employees can only apply for leave on their own behalf.")
+    return await LeaveService(db).apply_leave(payload, actor_user_id=current_user.id)
 
 
-@router.get("", response_model=list[LeaveRequestResponse])
-def list_leave_requests(
-    employee_id: Optional[int] = Query(default=None),
+@router.get("", response_model=list[LeaveOut])
+async def list_leaves(
     status_filter: Optional[str] = Query(default=None, alias="status"),
+    employee_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[LeaveRequestResponse]:
+    db: AsyncSession = Depends(get_db),
+) -> list[LeaveOut]:
     target_emp_id = employee_id
-    if current_user.role == "employee":
-        own = EmployeeService(db).get_employee_by_user_id(current_user.id)
+    if not has_min_role(current_user, "HR_EXECUTIVE"):
+        own = await EmployeeService(db).get_employee_by_user_id(current_user.id)
         if not own:
             return []
-        target_emp_id = own.id
-
-    requests = LeaveService(db).list_requests(
-        employee_id=target_emp_id, status=status_filter
+        if target_emp_id and target_emp_id.strip().upper() != own.emp_id.upper():
+            raise UnauthorizedActionError("Employees can only view their own leave requests.")
+        target_emp_id = own.emp_id
+    return await LeaveService(db).list_leaves(
+        status=status_filter, employee_id=target_emp_id, limit=limit
     )
-    return [_to_leave_response(r) for r in requests]
 
 
-@router.post("", response_model=LeaveRequestResponse, status_code=status.HTTP_201_CREATED)
-def apply_leave(
-    payload: LeaveRequestCreate,
+@router.get("/balance/{employee_id}", response_model=LeaveBalanceOut)
+async def get_leave_balance(
+    employee_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> LeaveRequestResponse:
-    target_emp_id = payload.employee_id
-    if target_emp_id is None:
-        own = EmployeeService(db).get_employee_by_user_id(current_user.id)
-        if not own:
-            raise AppException("Current user does not have a linked employee profile.")
-        target_emp_id = own.id
-    elif current_user.role == "employee":
-        own = EmployeeService(db).get_employee_by_user_id(current_user.id)
-        if not own or own.id != target_emp_id:
-            raise ForbiddenError("Employees can only submit leave requests for themselves.")
+    db: AsyncSession = Depends(get_db),
+) -> LeaveBalanceOut:
+    if not has_min_role(current_user, "HR_EXECUTIVE"):
+        own = await EmployeeService(db).get_employee_by_user_id(current_user.id)
+        if not own or own.emp_id.upper() != employee_id.strip().upper():
+            raise UnauthorizedActionError("Employees can only read their own leave balance.")
+    return await LeaveService(db).get_leave_balance(employee_id)
 
-    created = LeaveService(db).create_request(target_emp_id, payload)
-    record_audit_log(
-        db,
-        user_id=current_user.id,
-        action="leave.create",
-        resource_type="leave_request",
-        resource_id=str(created.id),
+
+@router.post("/{leave_id}/approve", response_model=LeaveOut)
+async def approve_leave(
+    leave_id: UUID,
+    payload: Optional[LeaveApproveRequest] = Body(default=None),
+    current_user: User = Depends(RoleGuard("HR_MANAGER")),
+    db: AsyncSession = Depends(get_db),
+) -> LeaveOut:
+    body = payload or LeaveApproveRequest()
+    return await LeaveService(db).approve_leave(
+        leave_id,
+        approver_id=body.approver_id,
+        actor_user=current_user,
+        note=body.note,
     )
-    return _to_leave_response(created)
 
 
-@router.patch("/{request_id}/review", response_model=LeaveRequestResponse)
-def review_leave_request(
-    request_id: int,
-    payload: LeaveReviewRequest,
-    reviewer: User = Depends(require_roles("admin", "hr_manager", "manager")),
-    db: Session = Depends(get_db),
-) -> LeaveRequestResponse:
-    updated = LeaveService(db).review_request(request_id, reviewer.id, payload)
-    record_audit_log(
-        db,
-        user_id=reviewer.id,
-        action=f"leave.{payload.status}",
-        resource_type="leave_request",
-        resource_id=str(updated.id),
+@router.post("/{leave_id}/reject", response_model=LeaveOut)
+async def reject_leave(
+    leave_id: UUID,
+    payload: Optional[LeaveRejectRequest] = Body(default=None),
+    current_user: User = Depends(RoleGuard("HR_MANAGER")),
+    db: AsyncSession = Depends(get_db),
+) -> LeaveOut:
+    body = payload or LeaveRejectRequest()
+    return await LeaveService(db).reject_leave(
+        leave_id,
+        approver_id=body.approver_id,
+        actor_user=current_user,
+        note=body.note,
     )
-    return _to_leave_response(updated)
+
+
+@router.post("/{leave_id}/cancel", response_model=LeaveOut)
+async def cancel_leave(
+    leave_id: UUID,
+    payload: Optional[LeaveCancelRequest] = Body(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> LeaveOut:
+    body = payload or LeaveCancelRequest()
+    return await LeaveService(db).cancel_leave(
+        leave_id,
+        employee_identifier=body.employee_id,
+        actor_user=current_user,
+        note=body.note,
+    )

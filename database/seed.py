@@ -1,7 +1,8 @@
-"""Idempotent synthetic seed script for HR-Copilot."""
+"""Idempotent async database seed script (6 departments, 24 employees, users, leaves)."""
 
+import asyncio
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
@@ -9,356 +10,221 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from sqlalchemy import select  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 import app.models  # noqa: E402, F401
-from app.database import Base, SessionLocal, engine  # noqa: E402
+from app.database import SessionLocal, init_db  # noqa: E402
 from app.models.department import Department  # noqa: E402
 from app.models.employee import Employee  # noqa: E402
-from app.models.hr_policy import HRPolicy  # noqa: E402
-from app.models.leave import LeaveBalance, LeaveRequest  # noqa: E402
+from app.models.leave import LeaveBalance, LeaveRequest, LeaveTransaction  # noqa: E402
 from app.models.onboarding import OnboardingTask  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.security.password import hash_password  # noqa: E402
 
+DEPARTMENTS = [
+    ("Engineering", "Core product, platform, and AI engineering"),
+    ("Human Resources", "People operations, talent, and culture"),
+    ("Product", "Product management and UX design"),
+    ("Sales", "Enterprise sales and customer growth"),
+    ("Finance", "Accounting, FP&A, and compliance"),
+    ("Operations", "IT, workplace, and business operations"),
+]
 
-def seed_database() -> None:
-    """Populate synthetic demo data if the database is empty."""
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
-    try:
-        if db.scalar(select(User.id).limit(1)) is not None:
-            print("Database already seeded; skipping.")
-            return
+SAMPLE_EMPLOYEES = [
+    ("EMP001", "Maya Lin", "admin@hrcopilot.dev", "Operations", "VP of Operations", 1900, "ACTIVE"),
+    ("EMP002", "Jordan Patel", "hr.manager@hrcopilot.dev", "Human Resources", "HR Manager", 1600, "ACTIVE"),
+    ("EMP003", "Elena Rostova", "hr.exec@hrcopilot.dev", "Human Resources", "HR Executive", 900, "ACTIVE"),
+    ("EMP004", "Alex Rivera", "alex.rivera@hrcopilot.dev", "Engineering", "Senior Backend Engineer", 1200, "ACTIVE"),
+    ("EMP005", "Priya Nair", "priya.nair@hrcopilot.dev", "Engineering", "Staff AI Engineer", 2100, "ACTIVE"),
+    ("EMP006", "Liam O'Connor", "liam.oconnor@hrcopilot.dev", "Engineering", "Frontend Engineer", 25, "ACTIVE"),
+    ("EMP007", "Marcus Chen", "marcus.chen@hrcopilot.dev", "Product", "Lead Product Designer", 1400, "ON_LEAVE"),
+    ("EMP008", "Sofia Alvarez", "sofia.alvarez@hrcopilot.dev", "Sales", "Enterprise Account Executive", 800, "ACTIVE"),
+    ("EMP009", "Noah Brooks", "noah.brooks@hrcopilot.dev", "Engineering", "DevOps Architect", 1950, "ACTIVE"),
+    ("EMP010", "Hannah Kim", "hannah.kim@hrcopilot.dev", "Product", "Senior Product Manager", 1100, "ACTIVE"),
+    ("EMP011", "Daniel Foster", "daniel.foster@hrcopilot.dev", "Finance", "Controller", 1850, "ACTIVE"),
+    ("EMP012", "Aisha Khan", "aisha.khan@hrcopilot.dev", "Engineering", "ML Systems Engineer", 650, "ACTIVE"),
+    ("EMP013", "Lucas Weber", "lucas.weber@hrcopilot.dev", "Sales", "Solutions Engineer", 540, "ACTIVE"),
+    ("EMP014", "Chloe Martin", "chloe.martin@hrcopilot.dev", "Human Resources", "Technical Recruiter", 420, "ACTIVE"),
+    ("EMP015", "Ethan Wright", "ethan.wright@hrcopilot.dev", "Engineering", "Platform Engineer", 2020, "ACTIVE"),
+    ("EMP016", "Zoe Campbell", "zoe.campbell@hrcopilot.dev", "Operations", "IT Security Specialist", 730, "ACTIVE"),
+    ("EMP017", "Omar Hassan", "omar.hassan@hrcopilot.dev", "Finance", "FP&A Analyst", 310, "ACTIVE"),
+    ("EMP018", "Grace Liu", "grace.liu@hrcopilot.dev", "Engineering", "QA Automation Lead", 1500, "ACTIVE"),
+    ("EMP019", "Mateo Silva", "mateo.silva@hrcopilot.dev", "Sales", "Account Manager", 280, "ON_LEAVE"),
+    ("EMP020", "Natalie Scott", "natalie.scott@hrcopilot.dev", "Product", "UX Researcher", 190, "ACTIVE"),
+    ("EMP021", "Ryan Murphy", "ryan.murphy@hrcopilot.dev", "Engineering", "Cloud Engineer", 980, "ACTIVE"),
+    ("EMP022", "Sana Verma", "sana.verma@hrcopilot.dev", "Engineering", "Data Engineer", 120, "ACTIVE"),
+    ("EMP023", "Victor Hugo", "victor.hugo@hrcopilot.dev", "Operations", "Workplace Coordinator", 60, "ACTIVE"),
+    ("EMP024", "Clara Bennett", "clara.bennett@hrcopilot.dev", "Engineering", "Junior Software Engineer", 10, "ACTIVE"),
+]
 
-        # 1. Users
-        users = [
-            User(
-                email="admin@hrcopilot.dev",
-                hashed_password=hash_password("Admin@123"),
-                full_name="Maya Lin",
-                role="admin",
-                is_active=True,
-            ),
-            User(
-                email="hr@hrcopilot.dev",
-                hashed_password=hash_password("HrManager@123"),
-                full_name="Jordan Patel",
-                role="hr_manager",
-                is_active=True,
-            ),
-            User(
-                email="manager@hrcopilot.dev",
-                hashed_password=hash_password("Manager@123"),
-                full_name="Elena Rostova",
-                role="manager",
-                is_active=True,
-            ),
-            User(
-                email="alex@hrcopilot.dev",
-                hashed_password=hash_password("Employee@123"),
-                full_name="Alex Rivera",
-                role="employee",
-                is_active=True,
-            ),
-        ]
-        db.add_all(users)
-        db.flush()
 
-        # 2. Departments
-        departments = [
-            Department(name="Engineering", code="ENG", description="Product & Platform Engineering", budget=2400000.0),
-            Department(name="People & Culture", code="HR", description="Human Resources & Talent", budget=650000.0),
-            Department(name="Product", code="PROD", description="Product Management & Design", budget=950000.0),
-            Department(name="Sales & GTM", code="GTM", description="Enterprise Sales & Marketing", budget=1350000.0),
-            Department(name="Finance & Ops", code="FIN", description="Finance, Legal & Operations", budget=780000.0),
-        ]
-        db.add_all(departments)
-        db.flush()
+async def seed_session(db: AsyncSession) -> bool:
+    """Populate database idempotently. Returns True if seeded, False if skipped."""
+    existing = await db.scalar(select(User.id).limit(1))
+    if existing is not None:
+        return False
 
-        dept_by_code = {d.code: d.id for d in departments}
+    today = date.today()
 
-        # 3. Employees
-        today = date.today()
-        employees = [
-            Employee(
-                user_id=users[0].id,
-                employee_code="EMP-001",
-                first_name="Maya",
-                last_name="Lin",
-                email="admin@hrcopilot.dev",
-                phone="+1-415-555-0101",
-                title="VP of Operations",
-                department_id=dept_by_code["FIN"],
-                employment_type="full_time",
-                status="active",
-                hire_date=today - timedelta(days=920),
-                salary=185000.0,
-                location="San Francisco, CA",
-            ),
-            Employee(
-                user_id=users[1].id,
-                employee_code="EMP-002",
-                first_name="Jordan",
-                last_name="Patel",
-                email="hr@hrcopilot.dev",
-                phone="+1-415-555-0102",
-                title="Head of People",
-                department_id=dept_by_code["HR"],
-                employment_type="full_time",
-                status="active",
-                hire_date=today - timedelta(days=740),
-                salary=158000.0,
-                location="New York, NY",
-            ),
-            Employee(
-                user_id=users[2].id,
-                employee_code="EMP-003",
-                first_name="Elena",
-                last_name="Rostova",
-                email="manager@hrcopilot.dev",
-                phone="+1-415-555-0103",
-                title="Engineering Manager",
-                department_id=dept_by_code["ENG"],
-                employment_type="full_time",
-                status="active",
-                hire_date=today - timedelta(days=610),
-                salary=175000.0,
-                location="Seattle, WA",
-            ),
-            Employee(
-                user_id=users[3].id,
-                employee_code="EMP-004",
-                first_name="Alex",
-                last_name="Rivera",
-                email="alex@hrcopilot.dev",
-                phone="+1-415-555-0104",
-                title="Senior Backend Engineer",
-                department_id=dept_by_code["ENG"],
-                employment_type="full_time",
-                status="active",
-                hire_date=today - timedelta(days=340),
-                salary=155000.0,
-                location="Remote",
-            ),
-            Employee(
-                employee_code="EMP-005",
-                first_name="Priya",
-                last_name="Nair",
-                email="priya.nair@hrcopilot.dev",
-                title="Staff AI Engineer",
-                department_id=dept_by_code["ENG"],
-                employment_type="full_time",
-                status="active",
-                hire_date=today - timedelta(days=480),
-                salary=182000.0,
-                location="San Francisco, CA",
-            ),
-            Employee(
-                employee_code="EMP-006",
-                first_name="Marcus",
-                last_name="Chen",
-                email="marcus.chen@hrcopilot.dev",
-                title="Product Designer",
-                department_id=dept_by_code["PROD"],
-                employment_type="full_time",
-                status="on_leave",
-                hire_date=today - timedelta(days=530),
-                salary=138000.0,
-                location="Austin, TX",
-            ),
-            Employee(
-                employee_code="EMP-007",
-                first_name="Sofia",
-                last_name="Alvarez",
-                email="sofia.alvarez@hrcopilot.dev",
-                title="Enterprise Account Executive",
-                department_id=dept_by_code["GTM"],
-                employment_type="full_time",
-                status="active",
-                hire_date=today - timedelta(days=210),
-                salary=145000.0,
-                location="Chicago, IL",
-            ),
-            Employee(
-                employee_code="EMP-008",
-                first_name="Liam",
-                last_name="O'Connor",
-                email="liam.oconnor@hrcopilot.dev",
-                title="Junior Frontend Engineer",
-                department_id=dept_by_code["ENG"],
-                employment_type="full_time",
-                status="active",
-                hire_date=today - timedelta(days=12),
-                salary=112000.0,
-                location="Remote",
-            ),
-        ]
-        db.add_all(employees)
-        db.flush()
+    # 1. Users
+    admin_user = User(
+        email="admin@hrcopilot.dev",
+        hashed_password=hash_password("Admin@123"),
+        role="ADMIN",
+    )
+    hr_mgr_user = User(
+        email="hr.manager@hrcopilot.dev",
+        hashed_password=hash_password("HrManager@123"),
+        role="HR_MANAGER",
+    )
+    hr_exec_user = User(
+        email="hr.exec@hrcopilot.dev",
+        hashed_password=hash_password("HrExec@123"),
+        role="HR_EXECUTIVE",
+    )
+    emp_user = User(
+        email="alex.rivera@hrcopilot.dev",
+        hashed_password=hash_password("Employee@123"),
+        role="EMPLOYEE",
+    )
+    db.add_all([admin_user, hr_mgr_user, hr_exec_user, emp_user])
+    await db.flush()
 
-        # 4. Leave Balances
-        year = today.year
-        for emp in employees:
-            db.add_all(
-                [
-                    LeaveBalance(employee_id=emp.id, leave_type="annual", year=year, total_days=20.0, used_days=3.0 if emp.id == employees[3].id else 1.0),
-                    LeaveBalance(employee_id=emp.id, leave_type="sick", year=year, total_days=10.0, used_days=1.0 if emp.id == employees[3].id else 0.0),
-                    LeaveBalance(employee_id=emp.id, leave_type="parental", year=year, total_days=30.0, used_days=0.0),
-                ]
+    user_by_email = {
+        "admin@hrcopilot.dev": admin_user.id,
+        "hr.manager@hrcopilot.dev": hr_mgr_user.id,
+        "hr.exec@hrcopilot.dev": hr_exec_user.id,
+        "alex.rivera@hrcopilot.dev": emp_user.id,
+    }
+
+    # 2. Departments
+    dept_map: dict[str, Department] = {}
+    for name, desc in DEPARTMENTS:
+        dept = Department(name=name, description=desc)
+        db.add(dept)
+        dept_map[name] = dept
+    await db.flush()
+
+    # 3. Employees + Leave Balances
+    emp_map: dict[str, Employee] = {}
+    for idx, (emp_id, full_name, email, dept_name, title, tenure_days, status) in enumerate(
+        SAMPLE_EMPLOYEES
+    ):
+        emp = Employee(
+            emp_id=emp_id,
+            user_id=user_by_email.get(email),
+            full_name=full_name,
+            email=email,
+            department_id=dept_map[dept_name].id,
+            designation=title,
+            joining_date=today - timedelta(days=tenure_days),
+            manager_id=emp_map["EMP001"].id if idx > 0 else None,
+            status=status,
+        )
+        db.add(emp)
+        await db.flush()
+        emp_map[emp_id] = emp
+
+        db.add(
+            LeaveBalance(
+                employee_id=emp.id,
+                casual_total=12,
+                casual_used=2 if emp_id == "EMP004" else 0,
+                sick_total=8,
+                sick_used=1 if emp_id == "EMP004" else 0,
+                earned_total=15,
+                earned_used=3 if emp_id == "EMP007" else 0,
+                year=today.year,
             )
-
-        # 5. Leave Requests
-        db.add_all(
-            [
-                LeaveRequest(
-                    employee_id=employees[3].id,
-                    leave_type="annual",
-                    start_date=today - timedelta(days=45),
-                    end_date=today - timedelta(days=43),
-                    days_count=3.0,
-                    reason="Family road trip",
-                    status="approved",
-                    reviewed_by=users[2].id,
-                    reviewer_comment="Approved! Enjoy your break.",
-                    reviewed_at=datetime.now(timezone.utc) - timedelta(days=50),
-                ),
-                LeaveRequest(
-                    employee_id=employees[3].id,
-                    leave_type="annual",
-                    start_date=today + timedelta(days=14),
-                    end_date=today + timedelta(days=16),
-                    days_count=3.0,
-                    reason="Winter holiday travel",
-                    status="pending",
-                ),
-                LeaveRequest(
-                    employee_id=employees[5].id,
-                    leave_type="parental",
-                    start_date=today - timedelta(days=5),
-                    end_date=today + timedelta(days=15),
-                    days_count=15.0,
-                    reason="Parental bonding leave",
-                    status="approved",
-                    reviewed_by=users[1].id,
-                    reviewer_comment="Congratulations!",
-                    reviewed_at=datetime.now(timezone.utc) - timedelta(days=10),
-                ),
-            ]
         )
 
-        # 6. HR Policies
-        policies = [
-            HRPolicy(
-                title="Annual Leave & PTO Policy",
-                slug="annual-leave-pto-policy",
-                category="Time Off",
-                summary="Full-time employees receive 20 annual PTO days and 10 paid sick days each calendar year.",
-                content=(
-                    "Full-time employees accrue 20 days of Paid Time Off (PTO) per calendar year plus 10 paid sick days. "
-                    "Up to 5 unused annual PTO days may roll over into the following year through March 31. "
-                    "Requests of 3 or more consecutive days should be submitted at least 2 weeks in advance for manager approval."
-                ),
-                version="2.1",
-                updated_by="hr@hrcopilot.dev",
+    # 4. Sample Leave Requests + Immutable Transactions
+    leave_1 = LeaveRequest(
+        employee_id=emp_map["EMP004"].id,
+        leave_type="CASUAL",
+        start_date=today + timedelta(days=10),
+        end_date=today + timedelta(days=12),
+        days=3,
+        status="PENDING",
+        reason="Family trip",
+    )
+    leave_2 = LeaveRequest(
+        employee_id=emp_map["EMP007"].id,
+        leave_type="EARNED",
+        start_date=today - timedelta(days=1),
+        end_date=today + timedelta(days=1),
+        days=3,
+        status="APPROVED",
+        reason="Annual vacation",
+        approved_by=emp_map["EMP002"].id,
+    )
+    db.add_all([leave_1, leave_2])
+    await db.flush()
+
+    db.add_all(
+        [
+            LeaveTransaction(
+                leave_request_id=leave_1.id,
+                old_status=None,
+                new_status="PENDING",
+                actor_id=emp_map["EMP004"].id,
+                note="Submitted leave application",
             ),
-            HRPolicy(
-                title="Hybrid & Remote Work Policy",
-                slug="hybrid-remote-work-policy",
-                category="Workplace",
-                summary="Eligible employees may work remotely up to 3 days per week or full-remote with VP approval.",
-                content=(
-                    "HR-Copilot operates a hybrid-first workplace. Hub employees collaborate in-office Tuesday and Wednesday "
-                    "and may work remotely Monday, Thursday, and Friday. Remote employees receive a $1,000 one-time home-office "
-                    "ergonomics stipend and $75/month internet reimbursement."
-                ),
-                version="1.4",
-                updated_by="hr@hrcopilot.dev",
-            ),
-            HRPolicy(
-                title="Parental & Family Leave Policy",
-                slug="parental-family-leave-policy",
-                category="Benefits",
-                summary="Up to 16 weeks of 100% paid parental leave for birth, adoption, or foster placement.",
-                content=(
-                    "All full-time employees with at least 90 days of tenure are eligible for 16 weeks of 100% paid parental leave "
-                    "within 12 months of a child's birth, adoption, or foster placement. Leave may be taken continuously or in two blocks."
-                ),
-                version="3.0",
-                updated_by="hr@hrcopilot.dev",
-            ),
-            HRPolicy(
-                title="Travel & Expense Reimbursement Policy",
-                slug="travel-expense-reimbursement-policy",
-                category="Finance",
-                summary="Guidelines for business travel, meals ($75/day cap), and receipt submission within 30 days.",
-                content=(
-                    "Approved business travel expenses including economy airfare, standard hotel rooms, and up to $75/day for meals "
-                    "are reimbursed via payroll within 10 business days. Receipts are required for any expense over $25."
-                ),
-                version="1.2",
-                updated_by="admin@hrcopilot.dev",
-            ),
-            HRPolicy(
-                title="Learning & Development Stipend",
-                slug="learning-development-stipend",
-                category="Growth",
-                summary="$1,500 annual L&D budget for courses, certifications, books, and conferences.",
-                content=(
-                    "Every full-time employee receives a $1,500 annual Learning & Development stipend to spend on technical "
-                    "certifications, online courses, books, and industry conferences with manager sign-off."
-                ),
-                version="1.1",
-                updated_by="hr@hrcopilot.dev",
+            LeaveTransaction(
+                leave_request_id=leave_2.id,
+                old_status="PENDING",
+                new_status="APPROVED",
+                actor_id=emp_map["EMP002"].id,
+                note="Approved by HR Manager",
             ),
         ]
-        db.add_all(policies)
+    )
 
-        # 7. Onboarding Tasks for newest hire (Liam O'Connor)
-        new_hire = employees[7]
-        db.add_all(
-            [
-                OnboardingTask(
-                    employee_id=new_hire.id,
-                    title="Complete I-9 & Tax Withholding Forms",
-                    category="compliance",
-                    status="completed",
-                    assigned_to="HR Operations",
-                    due_date=today - timedelta(days=5),
-                    completed_at=datetime.now(timezone.utc) - timedelta(days=6),
-                ),
-                OnboardingTask(
-                    employee_id=new_hire.id,
-                    title="Provision Laptop, SSO & GitHub Access",
-                    category="it_setup",
-                    status="completed",
-                    assigned_to="IT Support",
-                    due_date=today - timedelta(days=4),
-                    completed_at=datetime.now(timezone.utc) - timedelta(days=4),
-                ),
-                OnboardingTask(
-                    employee_id=new_hire.id,
-                    title="Complete Security & Code of Conduct Training",
-                    category="training",
-                    status="in_progress",
-                    assigned_to="Security Team",
-                    due_date=today + timedelta(days=2),
-                ),
-                OnboardingTask(
-                    employee_id=new_hire.id,
-                    title="Enroll in Health, Dental & 401(k) Benefits",
-                    category="benefits",
-                    status="pending",
-                    assigned_to="People Ops",
-                    due_date=today + timedelta(days=10),
-                ),
-            ]
-        )
+    # 5. Onboarding Tasks for recent hire EMP024
+    new_hire = emp_map["EMP024"]
+    db.add_all(
+        [
+            OnboardingTask(
+                employee_id=new_hire.id,
+                task_name="Submit signed I-9 & tax documents",
+                category="DOCUMENTS",
+                due_date=today + timedelta(days=2),
+                completed=True,
+            ),
+            OnboardingTask(
+                employee_id=new_hire.id,
+                task_name="Configure MacBook Pro and VPN access",
+                category="EQUIPMENT",
+                due_date=today + timedelta(days=3),
+                completed=True,
+            ),
+            OnboardingTask(
+                employee_id=new_hire.id,
+                task_name="Provision GitHub & SSO permissions",
+                category="ACCESS",
+                due_date=today + timedelta(days=4),
+                completed=False,
+            ),
+            OnboardingTask(
+                employee_id=new_hire.id,
+                task_name="Complete Security & Compliance Training",
+                category="TRAINING",
+                due_date=today + timedelta(days=7),
+                completed=False,
+            ),
+        ]
+    )
 
-        db.commit()
-        print("Seeded HR-Copilot database successfully.")
-    finally:
-        db.close()
+    await db.commit()
+    return True
+
+
+async def main() -> None:
+    await init_db()
+    async with SessionLocal() as session:
+        seeded = await seed_session(session)
+        print("Database seeded with 6 departments and 24 employees." if seeded else "Already seeded.")
 
 
 if __name__ == "__main__":
-    seed_database()
+    asyncio.run(main())

@@ -9,7 +9,6 @@ export const Login: React.FC = () => {
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState("admin@hrcopilot.dev");
   const [password, setPassword] = useState("Admin@123");
-  const [fullName, setFullName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -19,13 +18,13 @@ export const Login: React.FC = () => {
     setLoading(true);
     try {
       if (isRegister) {
-        await register(email, password, fullName);
+        await register(email, password, "EMPLOYEE");
       } else {
         await login(email, password);
       }
-      navigate("/");
+      navigate("/chat");
     } catch {
-      setError("Authentication failed. Please verify your credentials.");
+      setError("Authentication failed. Please check your email and password.");
     } finally {
       setLoading(false);
     }
@@ -39,32 +38,21 @@ export const Login: React.FC = () => {
             HR
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-white">HR-Copilot</h1>
-            <p className="text-xs text-slate-500">Enterprise People Operations & AI Assistant</p>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-white">HR Copilot</h1>
+            <p className="text-xs text-slate-500">Enterprise People Operations & MCP Assistant</p>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {isRegister && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                Full Name
-              </label>
-              <input
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Alex Rivera"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-          )}
-
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+            <label
+              htmlFor="email"
+              className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300"
+            >
               Work Email
             </label>
             <input
+              id="email"
               required
               type="email"
               value={email}
@@ -74,10 +62,14 @@ export const Login: React.FC = () => {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+            <label
+              htmlFor="password"
+              className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300"
+            >
               Password
             </label>
             <input
+              id="password"
               required
               type="password"
               value={password}

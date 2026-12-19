@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { aiApi } from "../services/api";
-import type { ChatMessageItem, ChatSession } from "../types";
+import type { ChatMessageItem, ChatSessionItem, PendingAction } from "../types";
 
 export const useChat = () => {
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [activeSessionId, setActiveSessionId] = useState<number | undefined>(undefined);
+  const [sessions, setSessions] = useState<ChatSessionItem[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | undefined>(undefined);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
+  const [pendingActions, setPendingActions] = useState<PendingAction[]>([]);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const loadSessions = useCallback(async () => {
     try {
       const data = await aiApi.sessions();
       setSessions(data);
     } catch {
-      // Non-fatal on initial load
+      // Non-fatal
     }
   }, []);
 
@@ -22,42 +23,58 @@ export const useChat = () => {
     void loadSessions();
   }, [loadSessions]);
 
-  const selectSession = async (sessionId: number) => {
-    setActiveSessionId(sessionId);
-    const history = await aiApi.messages(sessionId);
-    setMessages(history);
+  const selectSession = (session: ChatSessionItem) => {
+    setActiveSessionId(session.id);
+    const visible = session.messages.filter(
+      (m) => m.role === "user" || m.role === "assistant"
+    );
+    setMessages(visible);
+    setPendingActions([]);
   };
 
   const startNewSession = () => {
     setActiveSessionId(undefined);
     setMessages([]);
-    setError(null);
+    setPendingActions([]);
   };
 
-  const sendMessage = async (text: string) => {
+  const sendMessage = async (text: string, confirmed = false) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
 
     setSending(true);
-    setError(null);
+    const historySnapshot: Record<string, unknown>[] = messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+      ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}),
+      ...(m.pending_confirmation ? { pending_confirmation: true } : {}),
+    }));
+
     setMessages((prev) => [...prev, { role: "user", content: trimmed }]);
 
     try {
-      const resp = await aiApi.chat(trimmed, activeSessionId);
+      const resp = await aiApi.chat({
+        message: trimmed,
+        history: historySnapshot,
+        session_id: activeSessionId,
+        confirmed,
+      });
       setActiveSessionId(resp.session_id);
+      setSuggestions(resp.suggested_questions || []);
+      setPendingActions(resp.needs_confirmation ? resp.pending_actions : []);
+
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: resp.reply,
-          tool_calls: resp.tool_results,
-          citations: resp.citations,
+          content: resp.response,
+          tool_calls: resp.needs_confirmation ? resp.pending_actions : undefined,
+          tool_results: resp.tool_results,
+          pending_confirmation: resp.needs_confirmation,
         },
       ]);
       await loadSessions();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to reach HR-Copilot.";
-      setError(msg);
+    } catch {
       setMessages((prev) => [
         ...prev,
         { role: "assistant", content: "Sorry, I could not process your request right now." },
@@ -67,14 +84,25 @@ export const useChat = () => {
     }
   };
 
+  const confirmPending = async () => {
+    await sendMessage("Confirm", true);
+  };
+
+  const cancelPending = () => {
+    setPendingActions([]);
+  };
+
   return {
     sessions,
     activeSessionId,
     messages,
+    pendingActions,
+    suggestions,
     sending,
-    error,
     selectSession,
     startNewSession,
     sendMessage,
+    confirmPending,
+    cancelPending,
   };
 };

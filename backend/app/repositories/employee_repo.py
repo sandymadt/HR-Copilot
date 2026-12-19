@@ -1,9 +1,11 @@
-"""Repositories for Employee and Department models."""
+"""Async repositories for Department and Employee."""
 
 from typing import Optional
+from uuid import UUID
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.department import Department
 from app.models.employee import Employee
@@ -13,80 +15,83 @@ from app.repositories.base import BaseRepository
 class DepartmentRepository(BaseRepository[Department]):
     """Data access for departments."""
 
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(Department, db)
 
-    def get_by_code(self, code: str) -> Optional[Department]:
-        stmt = select(Department).where(Department.code == code)
-        return self.db.scalar(stmt)
-
-    def get_by_name(self, name: str) -> Optional[Department]:
-        stmt = select(Department).where(func.lower(Department.name) == name.lower())
-        return self.db.scalar(stmt)
+    async def get_by_name(self, name: str) -> Optional[Department]:
+        stmt = select(Department).where(func.lower(Department.name) == name.strip().lower())
+        return await self.db.scalar(stmt)
 
 
 class EmployeeRepository(BaseRepository[Employee]):
-    """Data access for employees with filtering and search."""
+    """Data access for employees with rich filtering."""
 
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(Employee, db)
 
-    def get_with_relations(self, employee_id: int) -> Optional[Employee]:
+    async def get_by_emp_id(self, emp_id: str) -> Optional[Employee]:
         stmt = (
             select(Employee)
-            .options(joinedload(Employee.department))
-            .where(Employee.id == employee_id)
+            .options(selectinload(Employee.department))
+            .where(func.upper(Employee.emp_id) == emp_id.strip().upper())
         )
-        return self.db.scalar(stmt)
+        return await self.db.scalar(stmt)
 
-    def get_by_email(self, email: str) -> Optional[Employee]:
-        stmt = select(Employee).where(func.lower(Employee.email) == email.lower())
-        return self.db.scalar(stmt)
+    async def get_by_email(self, email: str) -> Optional[Employee]:
+        stmt = select(Employee).where(func.lower(Employee.email) == email.strip().lower())
+        return await self.db.scalar(stmt)
 
-    def get_by_code(self, employee_code: str) -> Optional[Employee]:
-        stmt = select(Employee).where(Employee.employee_code == employee_code)
-        return self.db.scalar(stmt)
+    async def get_by_user_id(self, user_id: UUID) -> Optional[Employee]:
+        stmt = (
+            select(Employee)
+            .options(selectinload(Employee.department))
+            .where(Employee.user_id == user_id)
+        )
+        return await self.db.scalar(stmt)
 
-    def get_by_user_id(self, user_id: int) -> Optional[Employee]:
-        stmt = select(Employee).where(Employee.user_id == user_id)
-        return self.db.scalar(stmt)
-
-    def search(
+    async def search(
         self,
-        query: Optional[str] = None,
-        department_id: Optional[int] = None,
+        *,
+        department: Optional[str] = None,
+        designation: Optional[str] = None,
         status: Optional[str] = None,
-        skip: int = 0,
+        query: Optional[str] = None,
         limit: int = 50,
-    ) -> tuple[list[Employee], int]:
-        stmt = select(Employee).options(joinedload(Employee.department))
-        count_stmt = select(func.count(Employee.id))
+    ) -> list[Employee]:
+        stmt = select(Employee).options(selectinload(Employee.department))
 
-        filters = []
-        if query:
-            pattern = f"%{query.strip()}%"
-            filters.append(
+        if department:
+            dept_clean = department.strip()
+            stmt = stmt.join(Employee.department).where(
                 or_(
-                    Employee.first_name.ilike(pattern),
-                    Employee.last_name.ilike(pattern),
-                    Employee.email.ilike(pattern),
-                    Employee.title.ilike(pattern),
-                    Employee.employee_code.ilike(pattern),
+                    func.lower(Department.name) == dept_clean.lower(),
+                    Department.name.ilike(f"%{dept_clean}%"),
                 )
             )
-        if department_id is not None:
-            filters.append(Employee.department_id == department_id)
+        if designation:
+            stmt = stmt.where(Employee.designation.ilike(f"%{designation.strip()}%"))
         if status:
-            filters.append(Employee.status == status)
+            stmt = stmt.where(Employee.status == status.strip().upper())
+        if query:
+            pattern = f"%{query.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Employee.emp_id.ilike(pattern),
+                    Employee.full_name.ilike(pattern),
+                    Employee.email.ilike(pattern),
+                    Employee.designation.ilike(pattern),
+                )
+            )
 
-        for cond in filters:
-            stmt = stmt.where(cond)
-            count_stmt = count_stmt.where(cond)
+        stmt = stmt.order_by(Employee.emp_id.asc()).limit(limit)
+        result = await self.db.scalars(stmt)
+        return list(result.all())
 
-        total = int(self.db.scalar(count_stmt) or 0)
-        items = list(
-            self.db.scalars(
-                stmt.order_by(Employee.id.asc()).offset(skip).limit(limit)
-            ).all()
-        )
-        return items, total
+    async def count(self, department: Optional[str] = None) -> int:
+        stmt = select(func.count(Employee.id)).where(Employee.status != "TERMINATED")
+        if department:
+            stmt = stmt.join(Employee.department).where(
+                func.lower(Department.name) == department.strip().lower()
+            )
+        val = await self.db.scalar(stmt)
+        return int(val or 0)

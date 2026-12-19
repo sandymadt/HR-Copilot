@@ -1,4 +1,4 @@
-"""Data-access repositories package."""
+"""Async data-access repositories package."""
 
 from app.repositories.base import BaseRepository
 from app.repositories.employee_repo import DepartmentRepository, EmployeeRepository

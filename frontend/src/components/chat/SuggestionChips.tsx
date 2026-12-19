@@ -1,18 +1,19 @@
 import React from "react";
 
-const SUGGESTIONS = [
-  "What is my current leave balance?",
-  "What is our hybrid and remote work policy?",
-  "Show headcount and workforce analytics",
-  "Find employee Priya Nair",
-  "Show onboarding checklist status",
+const DEFAULT_PROMPTS = [
+  "How many employees work in Engineering?",
+  "Show pending leave approvals",
+  "What is the leave balance of EMP004?",
+  "Generate a monthly HR summary for 2026-12",
+  "Create an onboarding checklist for EMP024",
 ];
 
-export const SuggestionChips: React.FC<{ onSelect: (prompt: string) => void }> = ({
-  onSelect,
-}) => (
+export const SuggestionChips: React.FC<{
+  prompts?: string[];
+  onSelect: (prompt: string) => void;
+}> = ({ prompts = DEFAULT_PROMPTS, onSelect }) => (
   <div className="flex flex-wrap gap-2">
-    {SUGGESTIONS.map((prompt) => (
+    {prompts.map((prompt) => (
       <button
         key={prompt}
         type="button"

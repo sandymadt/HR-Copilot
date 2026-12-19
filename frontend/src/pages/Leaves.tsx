@@ -3,6 +3,7 @@ import { PageWrapper } from "../components/layout/PageWrapper";
 import { BalanceCard } from "../components/leaves/BalanceCard";
 import { LeaveForm } from "../components/leaves/LeaveForm";
 import { LeaveTimeline } from "../components/leaves/LeaveTimeline";
+import { Button } from "../components/ui/Button";
 import { Spinner } from "../components/ui/Spinner";
 import { Toast } from "../components/ui/Toast";
 import { useAuth } from "../hooks/useAuth";
@@ -10,32 +11,37 @@ import { leavesApi } from "../services/api";
 import type { LeaveBalance, LeaveRequest } from "../types";
 
 export const Leaves: React.FC = () => {
-  const { user } = useAuth();
-  const [balances, setBalances] = useState<LeaveBalance[]>([]);
+  const { hasMinRole } = useAuth();
+  const [empLookup, setEmpLookup] = useState("EMP004");
+  const [balance, setBalance] = useState<LeaveBalance | null>(null);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
+  const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
 
-  const canApprove =
-    user?.role === "admin" || user?.role === "hr_manager" || user?.role === "manager";
+  const canApprove = hasMinRole("HR_MANAGER");
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [bal, reqs] = await Promise.all([leavesApi.balances(), leavesApi.list()]);
-      setBalances(bal);
+      const [reqs, bal] = await Promise.all([
+        leavesApi.list({ status: statusFilter || undefined }),
+        leavesApi.balance(empLookup).catch(() => null),
+      ]);
       setRequests(reqs);
+      setBalance(bal);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [empLookup, statusFilter]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
   const handleApply = async (payload: {
-    leave_type: string;
+    employee_id: string;
+    leave_type: "CASUAL" | "SICK" | "EARNED";
     start_date: string;
     end_date: string;
     reason?: string;
@@ -45,45 +51,69 @@ export const Leaves: React.FC = () => {
       setToast({ message: "Leave request submitted.", type: "success" });
       await loadData();
     } catch {
-      setToast({ message: "Could not submit leave request.", type: "error" });
+      setToast({ message: "Leave request rejected by validation rules.", type: "error" });
     }
   };
 
-  const handleReview = async (id: number, status: "approved" | "rejected") => {
+  const handleAction = async (id: string, action: "approve" | "reject" | "cancel") => {
     try {
-      await leavesApi.review(id, status);
-      setToast({ message: `Leave request ${status}.`, type: "success" });
+      if (action === "approve") await leavesApi.approve(id);
+      else if (action === "reject") await leavesApi.reject(id);
+      else await leavesApi.cancel(id);
+      setToast({ message: `Leave request ${action}d.`, type: "success" });
       await loadData();
     } catch {
-      setToast({ message: "Failed to review leave request.", type: "error" });
+      setToast({ message: `Could not ${action} leave request.`, type: "error" });
     }
   };
 
   return (
-    <PageWrapper title="Leaves & PTO Management">
-      {loading ? (
-        <Spinner label="Loading leave balances and requests..." />
-      ) : (
-        <div className="space-y-6">
-          {balances.length > 0 && (
-            <div className="grid gap-4 sm:grid-cols-3">
-              {balances.map((b) => (
-                <BalanceCard key={b.id} balance={b} />
-              ))}
-            </div>
-          )}
-
-          <LeaveForm onSubmit={handleApply} />
-
-          <div>
-            <h3 className="mb-3 text-base font-semibold text-slate-900 dark:text-white">
-              Leave Requests
-            </h3>
-            <LeaveTimeline requests={requests} canApprove={canApprove} onReview={handleReview} />
-          </div>
+    <PageWrapper title="Leave Management">
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            value={empLookup}
+            onChange={(e) => setEmpLookup(e.target.value.toUpperCase())}
+            placeholder="Emp ID (e.g. EMP004)"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+          <Button variant="secondary" size="sm" onClick={() => void loadData()}>
+            Load Balance
+          </Button>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+          >
+            <option value="">All Statuses</option>
+            <option value="PENDING">PENDING</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="REJECTED">REJECTED</option>
+            <option value="CANCELLED">CANCELLED</option>
+          </select>
         </div>
-      )}
 
+        {loading ? (
+          <Spinner label="Loading leave data..." />
+        ) : (
+          <>
+            {balance && <BalanceCard balance={balance} />}
+            <LeaveForm defaultEmpId={empLookup} onSubmit={handleApply} />
+            <div>
+              <h3 className="mb-3 text-base font-semibold text-slate-900 dark:text-white">
+                Leave History & Approvals Queue
+              </h3>
+              <LeaveTimeline
+                requests={requests}
+                canApprove={canApprove}
+                onApprove={(id) => void handleAction(id, "approve")}
+                onReject={(id) => void handleAction(id, "reject")}
+                onCancel={(id) => void handleAction(id, "cancel")}
+              />
+            </div>
+          </>
+        )}
+      </div>
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </PageWrapper>
   );

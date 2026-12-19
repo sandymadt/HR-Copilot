@@ -6,7 +6,9 @@ sessions in a test, while an autouse fixture creates and drops all tables per
 test for strict isolation with zero external database dependencies.
 """
 
+import sys
 from collections.abc import AsyncGenerator
+from pathlib import Path
 from typing import Any, Optional
 
 import pytest
@@ -14,9 +16,13 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.database import Base, get_db
-from app.main import create_app
-from app.redis_client import get_redis
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.database import Base, get_db  # noqa: E402
+from app.main import create_app  # noqa: E402
+from app.redis_client import get_redis  # noqa: E402
 
 
 class FakeRedis:

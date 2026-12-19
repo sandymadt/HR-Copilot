@@ -1,35 +1,45 @@
-"""HR Analytics Pydantic schemas."""
+"""Pydantic schemas for HR Analytics and Reports."""
+
+from typing import Optional
 
 from pydantic import BaseModel
 
 
-class HeadcountMetric(BaseModel):
+class DepartmentStats(BaseModel):
+    department_id: str
+    department_name: str
+    headcount: int
+    active_count: int
+    on_leave_count: int
+
+
+class AnalyticsOverview(BaseModel):
     total_employees: int
     active_employees: int
     on_leave_employees: int
-    pending_leave_requests: int
-    new_hires_last_30_days: int
-    average_tenure_months: float
-    onboarding_completion_rate: float
+    terminated_employees: int
+    pending_leave_approvals: int
+    department_count: int
 
 
-class DepartmentBreakdown(BaseModel):
-    department_id: int
-    department_name: str
-    department_code: str
-    headcount: int
-    avg_salary: float
-    budget: float
-
-
-class LeaveTrendPoint(BaseModel):
-    month: str
-    approved_days: float
+class LeaveUtilisation(BaseModel):
+    period: str
+    total_requests: int
+    approved_requests: int
+    approved_days: int
     pending_requests: int
     rejected_requests: int
 
 
-class AnalyticsOverviewResponse(BaseModel):
-    metrics: HeadcountMetric
-    departments: list[DepartmentBreakdown]
-    leave_trends: list[LeaveTrendPoint]
+class JoiningTrendPoint(BaseModel):
+    month: str
+    hires: int
+
+
+class HRReport(BaseModel):
+    period: str
+    total_employees: int
+    employees_on_leave: int
+    pending_approvals: int
+    dept_counts: dict[str, int]
+    top_joining_dept: Optional[str] = None

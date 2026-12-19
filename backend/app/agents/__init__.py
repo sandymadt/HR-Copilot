@@ -1,7 +1,6 @@
-"""AI agent orchestration package."""
+"""AI agent orchestration and in-process MCP client package."""
 
-from app.agents.agent import HRCopilotAgent
-from app.agents.intent_parser import IntentParser, ParsedIntent
-from app.agents.mcp_client import MCPToolClient
+from app.agents.agent import HRAgent
+from app.agents.mcp_client import InProcessMCPClient, get_mcp_client
 
-__all__ = ["HRCopilotAgent", "IntentParser", "MCPToolClient", "ParsedIntent"]
+__all__ = ["HRAgent", "InProcessMCPClient", "get_mcp_client"]

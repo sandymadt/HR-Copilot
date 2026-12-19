@@ -1,226 +1,176 @@
-# HR-Copilot
+# HR Copilot
 
-Enterprise AI-powered HR Assistant & People Operations platform built with **FastAPI**, **FastMCP**, **PostgreSQL**, **Redis**, and **React + TypeScript + Tailwind CSS**.
+Enterprise AI-powered HR automation platform built with **Python 3.12**, **FastAPI**, **FastMCP**, **SQLAlchemy 2.0 (async)**, **PostgreSQL**, **Redis**, **OpenAI / Anthropic tool calling**, and **React 18 + TypeScript**.
 
-## Key Capabilities
+## Architecture
 
-- **AI HR Copilot (`backend/app/agents/`)**: Intent-driven orchestration loop (`HRCopilotAgent`) with OpenAI, Anthropic, and deterministic local fallback providers.
-- **MCP Tool Server (`mcp-server/`)**: FastMCP server exposing employee search, leave balance & request tools, HR policy RAG search, onboarding checklists, and analytics tools, resources, and prompts.
-- **Policy RAG Pipeline (`backend/app/services/policy_service.py`)**: TF-IDF keyword/relevance ranking and snippet extraction over company HR handbook policies with citations.
-- **People Ops REST API (`backend/app/api/`)**: JWT authentication, RBAC (`admin`, `hr_manager`, `manager`, `employee`), audit logging, employee directory, leave workflows, onboarding checklists, and workforce analytics.
-- **Modern Web Dashboard (`frontend/`)**: React 18 + TypeScript + Vite + Tailwind CSS UI with light/dark themes, KPI widgets, department/leave charts, and conversational AI chat.
-
-## Project Structure
-
-```text
-hr-copilot/
-├── backend/
-│   ├── app/
-│   │   ├── main.py                 # FastAPI app entry point
-│   │   ├── config.py               # Pydantic Settings, env-var config
-│   │   ├── database.py             # SQLAlchemy engine + session (PostgreSQL/SQLite)
-│   │   ├── redis_client.py         # Redis connection with in-memory fallback
-│   │   ├── api/
-│   │   │   ├── __init__.py
-│   │   │   ├── deps.py             # DI: get_db, get_current_user, role guards
-│   │   │   └── routes/
-│   │   │       ├── auth.py
-│   │   │       ├── employees.py
-│   │   │       ├── leaves.py
-│   │   │       ├── analytics.py
-│   │   │       ├── ai.py
-│   │   │       └── health.py
-│   │   ├── models/                 # SQLAlchemy ORM models
-│   │   │   ├── user.py
-│   │   │   ├── employee.py
-│   │   │   ├── department.py
-│   │   │   ├── leave.py
-│   │   │   ├── hr_policy.py
-│   │   │   ├── onboarding.py
-│   │   │   ├── audit_log.py
-│   │   │   └── chat_session.py
-│   │   ├── schemas/                # Pydantic request/response schemas
-│   │   │   ├── auth.py
-│   │   │   ├── employee.py
-│   │   │   ├── leave.py
-│   │   │   ├── analytics.py
-│   │   │   └── ai.py
-│   │   ├── services/               # Business logic (called by MCP tools & API)
-│   │   │   ├── employee_service.py
-│   │   │   ├── leave_service.py
-│   │   │   ├── policy_service.py   # RAG pipeline
-│   │   │   ├── analytics_service.py
-│   │   │   └── onboarding_service.py
-│   │   ├── repositories/           # Data-access layer
-│   │   │   ├── base.py
-│   │   │   ├── employee_repo.py
-│   │   │   ├── leave_repo.py
-│   │   │   └── policy_repo.py
-│   │   ├── agents/                 # LLM orchestration
-│   │   │   ├── agent.py            # Main AI agent loop
-│   │   │   ├── intent_parser.py
-│   │   │   └── mcp_client.py       # FastMCP client that invokes tools
-│   │   ├── providers/              # LLM provider adapters
-│   │   │   ├── base.py             # LLMProvider abstract base class
-│   │   │   ├── openai_provider.py
-│   │   │   └── anthropic_provider.py
-│   │   ├── security/
-│   │   │   ├── jwt.py
-│   │   │   ├── password.py
-│   │   │   ├── rbac.py             # Role checks
-│   │   │   └── audit.py
-│   │   └── utils/
-│   │       ├── logging.py
-│   │       └── exceptions.py
-│   ├── tests/
-│   │   ├── conftest.py
-│   │   ├── unit/
-│   │   ├── integration/
-│   │   └── mcp/
-│   ├── requirements.txt
-│   ├── .env.example
-│   ├── Dockerfile
-│   └── pytest.ini
-│
-├── mcp-server/
-│   ├── server.py                   # FastMCP server entry point
-│   ├── tools/
-│   │   ├── employee_tools.py
-│   │   ├── leave_tools.py
-│   │   └── hr_tools.py
-│   ├── resources/
-│   │   └── handbook.py
-│   ├── prompts/
-│   │   └── hr_prompts.py
-│   ├── requirements.txt
-│   └── Dockerfile
-│
-├── frontend/
-│   ├── src/
-│   │   ├── main.tsx
-│   │   ├── App.tsx
-│   │   ├── components/
-│   │   │   ├── layout/             # Sidebar, Header, PageWrapper
-│   │   │   ├── chat/               # ChatMessage, SuggestionChips, ToolResultCard
-│   │   │   ├── dashboard/          # KPIWidget, DeptChart, TrendChart
-│   │   │   ├── employees/          # EmployeeTable, EmployeeForm, SearchBar
-│   │   │   ├── leaves/             # LeaveForm, LeaveTimeline, BalanceCard
-│   │   │   └── ui/                 # Button, Modal, Toast, Spinner
-│   │   ├── pages/
-│   │   │   ├── Login.tsx
-│   │   │   ├── Dashboard.tsx
-│   │   │   ├── Employees.tsx
-│   │   │   ├── Leaves.tsx
-│   │   │   ├── Analytics.tsx
-│   │   │   ├── PolicyLibrary.tsx
-│   │   │   ├── Onboarding.tsx
-│   │   │   ├── AIChat.tsx
-│   │   │   └── Settings.tsx
-│   │   ├── services/               # Axios API client + auth interceptor
-│   │   ├── hooks/                  # useAuth, useEmployees, useChat
-│   │   ├── context/                # AuthContext, ThemeContext
-│   │   └── types/                  # TypeScript definitions
-│   ├── public/
-│   ├── index.html
-│   ├── vite.config.ts
-│   ├── tailwind.config.js
-│   ├── package.json
-│   ├── tsconfig.json
-│   └── Dockerfile
-│
-├── database/
-│   ├── migrations/
-│   │   ├── env.py
-│   │   └── versions/
-│   │       └── 0001_initial_schema.py
-│   ├── alembic.ini
-│   └── seed.py                     # Synthetic sample data
-│
-├── tests/
-│   ├── conftest.py
-│   ├── unit/
-│   ├── integration/
-│   └── mcp/
-│
-├── docker/
-│   └── nginx.conf                  # Frontend Nginx reverse proxy config
-│
-├── .github/
-│   └── workflows/
-│       ├── ci.yml                  # Lint -> Test -> Build
-│       └── deploy-azure.yml        # AKS deployment stub
-│
-├── docker-compose.yml
-├── .gitignore
-└── README.md
+```mermaid
+flowchart LR
+    UI["React 18 + TS UI"] -->|REST / JWT| API["FastAPI Backend"]
+    API -->|Token Rotation & Rate Limits| REDIS["Redis 7"]
+    API -->|Chat + Tools| AGENT["HRAgent Loop"]
+    AGENT <-->|Tool Schemas + Calls| LLM["OpenAI / Anthropic Adapter"]
+    AGENT <-->|Dispatch by Name| MCP["InProcessMCPClient (15 Tools)"]
+    STDIO["Standalone mcp-server (stdio)"] -->|Shares Service Layer| SVC["Service Layer"]
+    MCP --> SVC
+    SVC -->|Async SQLAlchemy 2.0| DB["PostgreSQL 16 / SQLite"]
 ```
 
-## Quick Start (Docker Compose)
+## Key Features
 
-```bash
-docker compose up --build
-```
+- **15 MCP Tools (`mcp-server/`)**: Exposed both over `stdio` via FastMCP and in-process via `InProcessMCPClient`.
+- **Dual LLM Provider Abstraction (`backend/app/providers/`)**: Normalized `LLMProvider` interface supporting `OpenAIProvider` and `AnthropicProvider`, switched at runtime via `LLM_PROVIDER`.
+- **Human-in-the-Loop Confirmation Gate (`HRAgent`)**: Sensitive operations (`create_employee`, `update_employee`, `approve_leave`, `reject_leave`) pause with `needs_confirmation=True` and execute only after explicit confirmation (`confirmed=True`).
+- **Policy RAG (`backend/app/services/policy_service.py`)**: PDF (`pypdf`) and text ingestion, fixed-size overlapping chunking, embeddings, and cosine similarity retrieval with explicit "not in knowledge base" handling when unindexed.
+- **Enterprise Security**: JWT access tokens + single-use Redis-rotated refresh tokens, hierarchical RBAC (`EMPLOYEE < HR_EXECUTIVE < HR_MANAGER < ADMIN`), Redis rate limiting on `/api/auth/*` and `/api/ai/*`, immutable `audit_logs` and `leave_transactions`, and production secret checks (`DEBUG=false`).
+- **10-Page React Frontend (`frontend/`)**: Login, Dashboard (Recharts), Employees, Leaves & PTO, Analytics, Policy Library, Onboarding, AI Chat (confirmation modal), Profile, and Admin Settings.
 
-Services:
-- **Frontend UI**: `http://localhost`
-- **Backend API & Swagger Docs**: `http://localhost:8000/docs`
-- **FastMCP Server**: `http://localhost:8001`
+## Tech Stack
 
-### Seed Demo Data
+| Layer | Technology |
+| :--- | :--- |
+| Backend API | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, Pydantic-Settings |
+| Database & Migrations | SQLAlchemy 2.0 async (`asyncpg` / `aiosqlite`), Alembic, PostgreSQL 16 (`pgvector` in prod, portable `Uuid` + `Jsonb` fallback) |
+| Cache & Security | Redis 7, PyJWT, Passlib (`bcrypt`), RBAC, Rate Limiting |
+| AI & MCP | `mcp` (FastMCP `stdio`), `openai`, `anthropic`, `pypdf` |
+| Frontend | React 18, TypeScript (strict), Vite, Tailwind CSS, Axios, React Router, Recharts, Vitest |
+| DevOps | Docker, Docker Compose, Nginx, GitHub Actions (`ruff`, `mypy`, `pytest`, `vitest`, `vite build`) |
 
-```bash
-python database/seed.py
-```
+## Environment Variables (`backend/.env.example`)
 
-| Role | Email | Password |
+| Variable | Default | Description |
 | :--- | :--- | :--- |
-| Admin | `admin@hrcopilot.dev` | `Admin@123` |
-| HR Manager | `hr@hrcopilot.dev` | `HrManager@123` |
-| Manager | `manager@hrcopilot.dev` | `Manager@123` |
-| Employee | `alex@hrcopilot.dev` | `Employee@123` |
+| `APP_NAME` | `HR Copilot` | Service title |
+| `APP_ENV` | `development` | Environment label |
+| `DEBUG` | `true` | Enables dev mode; `false` enforces strong `JWT_SECRET_KEY` |
+| `API_PREFIX` | `/api` | Global REST API prefix |
+| `CORS_ORIGINS` | `["http://localhost:5173","http://localhost:3000","http://localhost"]` | Allowed CORS origins |
+| `DATABASE_URL` | `postgresql+asyncpg://hrcopilot:hrcopilot@localhost:5432/hr_copilot` | Async SQLAlchemy connection string |
+| `REDIS_URL` | `redis://localhost:6379/0` | Redis connection URL |
+| `CACHE_TTL_SECONDS` | `300` | Cache TTL |
+| `JWT_SECRET_KEY` | `dev-only-insecure-secret-replace-before-production` | HS256 signing secret (24+ chars required when `DEBUG=false`) |
+| `JWT_ALGORITHM` | `HS256` | JWT signing algorithm |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | `20` | Max auth calls/min per IP |
+| `RATE_LIMIT_AI_PER_MINUTE` | `30` | Max AI calls/min per IP |
+| `LLM_PROVIDER` | `openai` | `openai` or `anthropic` |
+| `OPENAI_API_KEY` | `""` | OpenAI API key |
+| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI chat model |
+| `OPENAI_EMBEDDING_MODEL` | `text-embedding-3-small` | OpenAI embedding model |
+| `ANTHROPIC_API_KEY` | `""` | Anthropic API key |
+| `ANTHROPIC_MODEL` | `claude-3-5-sonnet-20241022` | Anthropic chat model |
+| `RAG_CHUNK_SIZE` | `500` | Chunk size in characters |
+| `RAG_CHUNK_OVERLAP` | `100` | Chunk overlap in characters |
+| `LOG_LEVEL` | `INFO` | Logging verbosity (writes to `stderr`) |
 
-## Local Development
+## Local Installation & Setup
 
-### 1. Backend API
-```bash
-cd backend
-cp .env.example .env
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
-```
+### Windows PowerShell
 
-### 2. Database Migrations & Seed
-```bash
-cd database
-alembic upgrade head
-python seed.py
-```
+```powershell
+# 1. Backend virtual environment
+cd e:\hr_copilot\backend
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
+copy .env.example .env
 
-### 3. MCP Server
-```bash
-cd mcp-server
-pip install -r requirements.txt
-python server.py
-```
+# 2. Run Alembic migrations & seed demo data (set DATABASE_URL in .env or env)
+cd e:\hr_copilot\database
+..\backend\.venv\Scripts\alembic.exe upgrade head
+..\backend\.venv\Scripts\python.exe seed.py
 
-### 4. Frontend
-```bash
-cd frontend
+# 3. Start Backend API
+cd e:\hr_copilot\backend
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
+
+# 4. Start Standalone MCP Server (stdio)
+cd e:\hr_copilot\mcp-server
+..\backend\.venv\Scripts\python.exe server.py
+
+# 5. Start Frontend
+cd e:\hr_copilot\frontend
 npm install
 npm run dev
 ```
 
-## Testing & Verification
+### Bash (macOS / Linux)
 
-### Backend, Agent & MCP Tests
 ```bash
-cd backend
-pytest
+cd backend && python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt && cp .env.example .env
+(cd ../database && alembic upgrade head && python seed.py)
+uvicorn app.main:app --reload --port 8000
 ```
 
-### Frontend Typecheck & Production Build
-```bash
-cd frontend
+## Docker Compose
+
+```powershell
+docker compose up --build
+```
+
+- **Frontend (Nginx + SPA proxy)**: `http://localhost`
+- **Backend Swagger UI**: `http://localhost:8000/docs`
+- **Health Check**: `http://localhost/api/health`
+
+## Seeded Demo Accounts (`database/seed.py`)
+
+| Role | Email | Password | Emp ID |
+| :--- | :--- | :--- | :--- |
+| `ADMIN` | `admin@hrcopilot.dev` | `Admin@123` | `EMP001` |
+| `HR_MANAGER` | `hr.manager@hrcopilot.dev` | `HrManager@123` | `EMP002` |
+| `HR_EXECUTIVE` | `hr.exec@hrcopilot.dev` | `HrExec@123` | `EMP003` |
+| `EMPLOYEE` | `alex.rivera@hrcopilot.dev` | `Employee@123` | `EMP004` |
+
+## REST API Reference (`/api`)
+
+- **Health**: `GET /api/health`
+- **Auth**: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh?refresh_token=...`, `POST /api/auth/logout?refresh_token=...`, `GET /api/auth/me`, `GET /api/auth/users`, `PATCH /api/auth/users/{user_id}/role`
+- **Employees**: `GET/POST /api/employees`, `GET /api/employees/count?department=`, `GET/POST /api/employees/departments`, `GET/PUT/DELETE /api/employees/{emp_id}`
+- **Leaves**: `POST /api/leaves`, `GET /api/leaves?status=&employee_id=`, `GET /api/leaves/balance/{employee_id}`, `POST /api/leaves/{id}/approve`, `POST /api/leaves/{id}/reject`, `POST /api/leaves/{id}/cancel`
+- **Analytics**: `GET /api/analytics/overview`, `GET /api/analytics/departments`, `GET /api/analytics/leaves?period=YYYY-MM`, `GET /api/analytics/joining-trends`
+- **Onboarding**: `GET /api/onboarding/{employee_id}`, `POST /api/onboarding/{employee_id}/tasks`, `POST /api/onboarding/tasks/{task_id}/complete`
+- **Policies**: `POST /api/policies/upload`, `GET /api/policies`
+- **AI**: `POST /api/ai/chat`, `POST /api/ai/ask-policy`, `GET /api/ai/sessions`, `GET /api/ai/sessions/{session_id}`
+
+## Example MCP Tool JSON Calls
+
+```json
+{"tool": "get_employee", "arguments": {"emp_id": "EMP001"}}
+```
+```json
+{"tool": "apply_leave", "arguments": {"employee_id": "EMP004", "leave_type": "CASUAL", "start_date": "2026-12-22", "end_date": "2026-12-24", "reason": "Winter break"}}
+```
+```json
+{"tool": "approve_leave", "arguments": {"leave_id": "<leave-uuid>", "approver_id": "EMP002"}}
+```
+```json
+{"tool": "generate_hr_report", "arguments": {"period": "2026-12"}}
+```
+
+## End-to-End Demo Flow
+
+1. **Register / Login** as HR Manager (`hr.manager@hrcopilot.dev` / `HrManager@123`) via `POST /api/auth/login` or `/login` UI.
+2. **Create Employee** on the Employees page (`EMP042`, automatically provisions `LeaveBalance`).
+3. **Apply Leave** on the Leaves page (`EMP042`, `CASUAL`, 3 days).
+4. **AI Copilot Approval**: In AI Chat, ask `"Approve leave <id> as EMP002"` -> the agent pauses with `needs_confirmation: true` and opens the **Confirm Sensitive HR Action** modal -> click **Confirm & Execute** -> `POST /api/ai/chat` re-runs with `confirmed: true`, approves the leave, updates the balance, and writes immutable `leave_transactions` and `audit_logs` rows.
+
+## Testing
+
+```powershell
+# Backend, Agent, Security & MCP Tests (zero paid LLM API calls)
+cd e:\hr_copilot\backend
+.\.venv\Scripts\pytest.exe
+.\.venv\Scripts\ruff.exe check app ..\mcp-server ..\database ..\tests
+.\.venv\Scripts\mypy.exe app --ignore-missing-imports
+
+# Frontend Typecheck, Vitest Smoke Tests & Build
+cd e:\hr_copilot\frontend
 npm run lint
+npm run test
 npm run build
 ```
+
+## Cloud Deployment
+
+See [docs/deployment.md](docs/deployment.md) for the Azure AKS deployment guide *(instructions only, not executed)*.

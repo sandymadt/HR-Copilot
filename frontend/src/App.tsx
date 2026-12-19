@@ -12,92 +12,104 @@ import { Analytics } from "./pages/Analytics";
 import { PolicyLibrary } from "./pages/PolicyLibrary";
 import { Onboarding } from "./pages/Onboarding";
 import { AIChat } from "./pages/AIChat";
-import { Settings } from "./pages/Settings";
+import { Profile } from "./pages/Profile";
+import { AdminSettings } from "./pages/AdminSettings";
+import type { Role } from "./types";
 
-const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, loading } = useAuth();
+const RoleRoute: React.FC<{ minRole?: Role; children: React.ReactNode }> = ({
+  minRole = "EMPLOYEE",
+  children,
+}) => {
+  const { user, loading, hasMinRole } = useAuth();
   if (loading) return <Spinner label="Restoring session..." />;
   if (!user) return <Navigate to="/login" replace />;
+  if (!hasMinRole(minRole)) return <Navigate to="/chat" replace />;
   return <>{children}</>;
 };
 
-export const App: React.FC = () => {
-  return (
-    <ThemeProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<Login />} />
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <Dashboard />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/chat"
-              element={
-                <ProtectedRoute>
-                  <AIChat />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/employees"
-              element={
-                <ProtectedRoute>
-                  <Employees />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/leaves"
-              element={
-                <ProtectedRoute>
-                  <Leaves />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/onboarding"
-              element={
-                <ProtectedRoute>
-                  <Onboarding />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/policies"
-              element={
-                <ProtectedRoute>
-                  <PolicyLibrary />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/analytics"
-              element={
-                <ProtectedRoute>
-                  <Analytics />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/settings"
-              element={
-                <ProtectedRoute>
-                  <Settings />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
-    </ThemeProvider>
-  );
-};
+export const App: React.FC = () => (
+  <ThemeProvider>
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route
+            path="/"
+            element={
+              <RoleRoute minRole="HR_EXECUTIVE">
+                <Dashboard />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/chat"
+            element={
+              <RoleRoute>
+                <AIChat />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/employees"
+            element={
+              <RoleRoute minRole="HR_EXECUTIVE">
+                <Employees />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/leaves"
+            element={
+              <RoleRoute>
+                <Leaves />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/onboarding"
+            element={
+              <RoleRoute>
+                <Onboarding />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/policies"
+            element={
+              <RoleRoute>
+                <PolicyLibrary />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/analytics"
+            element={
+              <RoleRoute minRole="HR_EXECUTIVE">
+                <Analytics />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <RoleRoute>
+                <Profile />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <RoleRoute minRole="ADMIN">
+                <AdminSettings />
+              </RoleRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/chat" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  </ThemeProvider>
+);
 
 export default App;

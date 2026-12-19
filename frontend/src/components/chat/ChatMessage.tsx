@@ -29,23 +29,10 @@ export const ChatMessage: React.FC<{ message: ChatMessageItem }> = ({ message })
           {message.content}
         </div>
 
-        {message.tool_calls && message.tool_calls.length > 0 && (
+        {message.tool_results && message.tool_results.length > 0 && (
           <div className="space-y-1.5 text-left">
-            {message.tool_calls.map((tc, idx) => (
-              <ToolResultCard key={`${tc.tool_name}-${idx}`} toolCall={tc} />
-            ))}
-          </div>
-        )}
-
-        {message.citations && message.citations.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 text-left">
-            {message.citations.map((c) => (
-              <span
-                key={c}
-                className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-900/40 dark:text-brand-100"
-              >
-                Source: {c}
-              </span>
+            {message.tool_results.map((tr, idx) => (
+              <ToolResultCard key={`${tr.tool_name}-${idx}`} toolResult={tr} />
             ))}
           </div>
         )}

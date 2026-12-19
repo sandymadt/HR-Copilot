@@ -1,177 +1,126 @@
-"""Employee directory, department, and onboarding routes."""
+"""Employee and Department REST routes with hierarchical RBAC."""
 
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import RoleGuard, get_current_user
 from app.database import get_db
 from app.models.user import User
 from app.schemas.employee import (
     DepartmentCreate,
-    DepartmentResponse,
+    DepartmentOut,
+    EmployeeCountOut,
     EmployeeCreate,
-    EmployeeListResponse,
-    EmployeeResponse,
+    EmployeeOut,
+    EmployeeSearchResult,
     EmployeeUpdate,
-    OnboardingTaskCreate,
-    OnboardingTaskResponse,
-    OnboardingTaskUpdate,
 )
-from app.security.audit import record_audit_log
-from app.services.employee_service import EmployeeService
-from app.services.onboarding_service import OnboardingService
+from app.security.rbac import has_min_role
+from app.services.employee_service import EmployeeService, to_employee_out
+from app.utils.exceptions import UnauthorizedActionError
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
-onboarding_router = APIRouter(prefix="/onboarding", tags=["Onboarding"])
 
 
-@router.get("/departments", response_model=list[DepartmentResponse])
-def list_departments(
+@router.get("/departments", response_model=list[DepartmentOut])
+async def list_departments(
     _user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[DepartmentResponse]:
-    depts = EmployeeService(db).list_departments()
-    return [DepartmentResponse.model_validate(d) for d in depts]
+    db: AsyncSession = Depends(get_db),
+) -> list[DepartmentOut]:
+    depts = await EmployeeService(db).list_departments()
+    return [DepartmentOut.model_validate(d) for d in depts]
 
 
-@router.post("/departments", response_model=DepartmentResponse, status_code=status.HTTP_201_CREATED)
-def create_department(
+@router.post("/departments", response_model=DepartmentOut, status_code=status.HTTP_201_CREATED)
+async def create_department(
     payload: DepartmentCreate,
-    current_user: User = Depends(require_roles("admin", "hr_manager")),
-    db: Session = Depends(get_db),
-) -> DepartmentResponse:
-    dept = EmployeeService(db).create_department(payload)
-    record_audit_log(
-        db,
-        user_id=current_user.id,
-        action="department.create",
-        resource_type="department",
-        resource_id=str(dept.id),
-    )
-    return DepartmentResponse.model_validate(dept)
+    current_user: User = Depends(RoleGuard("HR_MANAGER")),
+    db: AsyncSession = Depends(get_db),
+) -> DepartmentOut:
+    dept = await EmployeeService(db).create_department(payload, actor_id=current_user.id)
+    return DepartmentOut.model_validate(dept)
 
 
-@router.get("", response_model=EmployeeListResponse)
-def list_employees(
-    q: Optional[str] = Query(default=None, description="Search by name, email, title, or code"),
-    department_id: Optional[int] = Query(default=None),
+@router.get("/count", response_model=EmployeeCountOut)
+async def count_employees(
+    department: Optional[str] = Query(default=None),
+    _user: User = Depends(RoleGuard("HR_EXECUTIVE")),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeCountOut:
+    count = await EmployeeService(db).get_employee_count(department=department)
+    return EmployeeCountOut(count=count, department=department)
+
+
+@router.get("", response_model=EmployeeSearchResult)
+async def list_employees(
+    department: Optional[str] = Query(default=None),
+    designation: Optional[str] = Query(default=None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
-    skip: int = Query(default=0, ge=0),
+    q: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    _user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> EmployeeListResponse:
-    items, total = EmployeeService(db).search_employees(
-        query=q,
-        department_id=department_id,
+    _user: User = Depends(RoleGuard("HR_EXECUTIVE")),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeSearchResult:
+    items = await EmployeeService(db).search_employees(
+        department=department,
+        designation=designation,
         status=status_filter,
-        skip=skip,
+        query=q,
         limit=limit,
     )
-    return EmployeeListResponse(
-        items=[EmployeeResponse.model_validate(e) for e in items],
-        total=total,
-        skip=skip,
-        limit=limit,
+    return EmployeeSearchResult(
+        items=[to_employee_out(e) for e in items],
+        total=len(items),
     )
 
 
-@router.get("/{employee_id}", response_model=EmployeeResponse)
-def get_employee(
-    employee_id: int,
-    _user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> EmployeeResponse:
-    emp = EmployeeService(db).get_employee(employee_id)
-    return EmployeeResponse.model_validate(emp)
-
-
-@router.post("", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED)
-def create_employee(
+@router.post("", response_model=EmployeeOut, status_code=status.HTTP_201_CREATED)
+async def create_employee(
     payload: EmployeeCreate,
-    current_user: User = Depends(require_roles("admin", "hr_manager")),
-    db: Session = Depends(get_db),
-) -> EmployeeResponse:
-    emp = EmployeeService(db).create_employee(payload)
-    OnboardingService(db).provision_default_checklist(emp.id)
-    record_audit_log(
-        db,
-        user_id=current_user.id,
-        action="employee.create",
-        resource_type="employee",
-        resource_id=str(emp.id),
-    )
-    return EmployeeResponse.model_validate(emp)
+    current_user: User = Depends(RoleGuard("HR_MANAGER")),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeOut:
+    emp = await EmployeeService(db).create_employee(payload, actor_id=current_user.id)
+    return to_employee_out(emp)
 
 
-@router.patch("/{employee_id}", response_model=EmployeeResponse)
-def update_employee(
-    employee_id: int,
-    payload: EmployeeUpdate,
-    current_user: User = Depends(require_roles("admin", "hr_manager")),
-    db: Session = Depends(get_db),
-) -> EmployeeResponse:
-    emp = EmployeeService(db).update_employee(employee_id, payload)
-    record_audit_log(
-        db,
-        user_id=current_user.id,
-        action="employee.update",
-        resource_type="employee",
-        resource_id=str(emp.id),
-    )
-    return EmployeeResponse.model_validate(emp)
-
-
-@router.delete("/{employee_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_employee(
-    employee_id: int,
-    current_user: User = Depends(require_roles("admin", "hr_manager")),
-    db: Session = Depends(get_db),
-) -> None:
-    EmployeeService(db).delete_employee(employee_id)
-    record_audit_log(
-        db,
-        user_id=current_user.id,
-        action="employee.delete",
-        resource_type="employee",
-        resource_id=str(employee_id),
-    )
-
-
-@onboarding_router.get("/tasks", response_model=list[OnboardingTaskResponse])
-def list_onboarding_tasks(
-    employee_id: Optional[int] = Query(default=None),
+@router.get("/{emp_id}", response_model=EmployeeOut)
+async def get_employee(
+    emp_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[OnboardingTaskResponse]:
-    target_emp_id = employee_id
-    if current_user.role == "employee" and target_emp_id is None:
-        emp = EmployeeService(db).get_employee_by_user_id(current_user.id)
-        target_emp_id = emp.id if emp else -1
-    tasks = OnboardingService(db).list_tasks(employee_id=target_emp_id)
-    return [OnboardingTaskResponse.model_validate(t) for t in tasks]
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeOut:
+    service = EmployeeService(db)
+    if not has_min_role(current_user, "HR_EXECUTIVE"):
+        own = await service.get_employee_by_user_id(current_user.id)
+        if not own or own.emp_id.upper() != emp_id.strip().upper():
+            raise UnauthorizedActionError("Employees may only read their own employee record.")
+    emp = await service.get_employee(emp_id)
+    return to_employee_out(emp)
 
 
-@onboarding_router.post(
-    "/tasks", response_model=OnboardingTaskResponse, status_code=status.HTTP_201_CREATED
-)
-def create_onboarding_task(
-    payload: OnboardingTaskCreate,
-    _current_user: User = Depends(require_roles("admin", "hr_manager", "manager")),
-    db: Session = Depends(get_db),
-) -> OnboardingTaskResponse:
-    task = OnboardingService(db).create_task(payload)
-    return OnboardingTaskResponse.model_validate(task)
+@router.put("/{emp_id}", response_model=EmployeeOut)
+async def update_employee(
+    emp_id: str,
+    payload: EmployeeUpdate,
+    current_user: User = Depends(RoleGuard("HR_MANAGER")),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeOut:
+    emp = await EmployeeService(db).update_employee(emp_id, payload, actor_id=current_user.id)
+    return to_employee_out(emp)
 
 
-@onboarding_router.patch("/tasks/{task_id}", response_model=OnboardingTaskResponse)
-def update_onboarding_task(
-    task_id: int,
-    payload: OnboardingTaskUpdate,
-    _current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> OnboardingTaskResponse:
-    task = OnboardingService(db).update_task(task_id, payload)
-    return OnboardingTaskResponse.model_validate(task)
+@router.delete("/{emp_id}", response_model=EmployeeOut)
+async def delete_employee(
+    emp_id: str,
+    hard: bool = Query(default=False),
+    current_user: User = Depends(RoleGuard("HR_MANAGER")),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeOut:
+    if hard and not has_min_role(current_user, "ADMIN"):
+        raise UnauthorizedActionError("Hard deletion requires ADMIN role.")
+    return await EmployeeService(db).deactivate_employee(
+        emp_id, actor_id=current_user.id, hard_delete=hard
+    )

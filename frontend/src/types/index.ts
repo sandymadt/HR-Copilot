@@ -1,15 +1,22 @@
-export type Role = "admin" | "hr_manager" | "manager" | "employee";
+export type Role = "ADMIN" | "HR_MANAGER" | "HR_EXECUTIVE" | "EMPLOYEE";
+
+export const ROLE_RANK: Record<Role, number> = {
+  EMPLOYEE: 1,
+  HR_EXECUTIVE: 2,
+  HR_MANAGER: 3,
+  ADMIN: 4,
+};
 
 export interface User {
-  id: number;
+  id: string;
   email: string;
-  full_name: string;
   role: Role;
   is_active: boolean;
   created_at: string;
+  updated_at: string;
 }
 
-export interface TokenResponse {
+export interface TokenPair {
   access_token: string;
   refresh_token: string;
   token_type: string;
@@ -17,163 +24,178 @@ export interface TokenResponse {
 }
 
 export interface Department {
-  id: number;
+  id: string;
   name: string;
-  code: string;
   description?: string | null;
-  budget: number;
   created_at: string;
 }
 
 export interface Employee {
-  id: number;
-  user_id?: number | null;
-  employee_code: string;
-  first_name: string;
-  last_name: string;
+  id: string;
+  emp_id: string;
+  user_id?: string | null;
+  full_name: string;
   email: string;
-  phone?: string | null;
-  title: string;
-  department_id?: number | null;
-  manager_id?: number | null;
-  employment_type: "full_time" | "part_time" | "contractor" | "intern";
-  status: "active" | "on_leave" | "terminated";
-  hire_date: string;
-  salary: number;
-  location: string;
-  department?: Department | null;
+  department_id: string;
+  department_name?: string | null;
+  designation: string;
+  joining_date: string;
+  manager_id?: string | null;
+  status: "ACTIVE" | "ON_LEAVE" | "TERMINATED";
   created_at: string;
   updated_at: string;
 }
 
 export interface EmployeeCreateInput {
-  employee_code: string;
-  first_name: string;
-  last_name: string;
+  emp_id: string;
+  full_name: string;
   email: string;
-  phone?: string;
-  title: string;
-  department_id?: number | null;
-  employment_type: "full_time" | "part_time" | "contractor" | "intern";
-  status: "active" | "on_leave" | "terminated";
-  hire_date: string;
-  salary: number;
-  location: string;
+  department_id: string;
+  designation: string;
+  joining_date: string;
 }
 
 export interface LeaveBalance {
-  id: number;
-  employee_id: number;
-  leave_type: string;
+  employee_id: string;
+  emp_id: string;
   year: number;
-  total_days: number;
-  used_days: number;
-  remaining_days: number;
+  casual_total: number;
+  casual_used: number;
+  casual_remaining: number;
+  sick_total: number;
+  sick_used: number;
+  sick_remaining: number;
+  earned_total: number;
+  earned_used: number;
+  earned_remaining: number;
 }
 
 export interface LeaveRequest {
-  id: number;
-  employee_id: number;
-  leave_type: "annual" | "sick" | "parental" | "unpaid";
+  id: string;
+  employee_id: string;
+  emp_id?: string | null;
+  employee_name?: string | null;
+  leave_type: "CASUAL" | "SICK" | "EARNED";
   start_date: string;
   end_date: string;
-  days_count: number;
+  days: number;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
   reason?: string | null;
-  status: "pending" | "approved" | "rejected" | "cancelled";
-  reviewed_by?: number | null;
-  reviewer_comment?: string | null;
-  reviewed_at?: string | null;
+  approved_by?: string | null;
   created_at: string;
-  employee_name?: string | null;
+  updated_at: string;
 }
 
 export interface AnalyticsOverview {
-  metrics: {
-    total_employees: number;
-    active_employees: number;
-    on_leave_employees: number;
-    pending_leave_requests: number;
-    new_hires_last_30_days: number;
-    average_tenure_months: number;
-    onboarding_completion_rate: number;
-  };
-  departments: {
-    department_id: number;
-    department_name: string;
-    department_code: string;
-    headcount: number;
-    avg_salary: number;
-    budget: number;
-  }[];
-  leave_trends: {
-    month: string;
-    approved_days: number;
-    pending_requests: number;
-    rejected_requests: number;
-  }[];
+  total_employees: number;
+  active_employees: number;
+  on_leave_employees: number;
+  terminated_employees: number;
+  pending_leave_approvals: number;
+  department_count: number;
+}
+
+export interface DepartmentStats {
+  department_id: string;
+  department_name: string;
+  headcount: number;
+  active_count: number;
+  on_leave_count: number;
+}
+
+export interface LeaveUtilisation {
+  period: string;
+  total_requests: number;
+  approved_requests: number;
+  approved_days: number;
+  pending_requests: number;
+  rejected_requests: number;
+}
+
+export interface JoiningTrendPoint {
+  month: string;
+  hires: number;
 }
 
 export interface HRPolicy {
-  id: number;
+  id: string;
   title: string;
-  slug: string;
   category: string;
-  summary: string;
   content: string;
-  version: string;
-  is_active: boolean;
-  updated_by?: string | null;
+  file_path?: string | null;
   created_at: string;
-  updated_at: string;
 }
 
-export interface PolicySearchResult {
-  policy: HRPolicy;
-  score: number;
+export interface PolicyResult {
+  policy_id: string;
+  title: string;
+  category: string;
   snippet: string;
+  score: number;
+}
+
+export interface PolicyAnswer {
+  answer: string;
+  in_knowledge_base: boolean;
+  sources: PolicyResult[];
 }
 
 export interface OnboardingTask {
-  id: number;
-  employee_id: number;
-  title: string;
-  description?: string | null;
-  category: string;
-  status: "pending" | "in_progress" | "completed";
-  assigned_to?: string | null;
+  id: string;
+  employee_id: string;
+  task_name: string;
+  category: "DOCUMENTS" | "EQUIPMENT" | "TRAINING" | "ACCESS";
   due_date?: string | null;
+  completed: boolean;
   completed_at?: string | null;
+  notes?: string | null;
   created_at: string;
 }
 
-export interface ToolExecutionResult {
+export interface OnboardingChecklist {
+  employee_id: string;
+  emp_id: string;
+  employee_name: string;
+  total: number;
+  completed: number;
+  completion_pct: number;
+  tasks: OnboardingTask[];
+}
+
+export interface ToolResult {
   tool_name: string;
   arguments: Record<string, unknown>;
-  result: unknown;
   success: boolean;
+  result: unknown;
 }
 
-export interface ChatMessageItem {
-  id?: number;
-  role: "user" | "assistant";
-  content: string;
-  tool_calls?: ToolExecutionResult[];
-  citations?: string[];
-  created_at?: string;
-}
-
-export interface ChatSession {
-  id: number;
-  title: string;
-  created_at: string;
-  updated_at: string;
+export interface PendingAction {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
 }
 
 export interface ChatResponse {
-  session_id: number;
-  session_title: string;
-  reply: string;
-  intent: string;
-  tool_results: ToolExecutionResult[];
-  citations: string[];
+  response: string;
+  tool_results: ToolResult[];
+  needs_confirmation: boolean;
+  pending_actions: PendingAction[];
+  session_id: string;
+  suggested_questions: string[];
+}
+
+export interface ChatMessageItem {
+  role: "user" | "assistant";
+  content: string;
+  tool_calls?: PendingAction[];
+  tool_results?: ToolResult[];
+  pending_confirmation?: boolean;
+}
+
+export interface ChatSessionItem {
+  id: string;
+  title: string;
+  messages: ChatMessageItem[];
+  created_at: string;
+  updated_at: string;
 }

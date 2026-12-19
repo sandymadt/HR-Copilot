@@ -4,13 +4,19 @@ WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app
+    PYTHONPATH=/app/backend:/app/mcp-server
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY . .
+COPY mcp-server/requirements.txt ./mcp-requirements.txt
+RUN pip install --no-cache-dir -r mcp-requirements.txt
 
-EXPOSE 8001
+COPY backend ./backend
+COPY mcp-server ./mcp-server
+
+WORKDIR /app/mcp-server
 
 CMD ["python", "server.py"]

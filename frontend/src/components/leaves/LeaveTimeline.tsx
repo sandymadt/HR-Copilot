@@ -5,19 +5,23 @@ import { Button } from "../ui/Button";
 interface LeaveTimelineProps {
   requests: LeaveRequest[];
   canApprove: boolean;
-  onReview: (id: number, status: "approved" | "rejected") => void;
+  onApprove: (id: string) => void;
+  onReject: (id: string) => void;
+  onCancel: (id: string) => void;
 }
 
 export const LeaveTimeline: React.FC<LeaveTimelineProps> = ({
   requests,
   canApprove,
-  onReview,
+  onApprove,
+  onReject,
+  onCancel,
 }) => {
   const statusStyles: Record<string, string> = {
-    pending: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-    approved: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
-    rejected: "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300",
-    cancelled: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+    PENDING: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+    APPROVED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+    REJECTED: "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300",
+    CANCELLED: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
   };
 
   return (
@@ -30,13 +34,13 @@ export const LeaveTimeline: React.FC<LeaveTimelineProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <span className="font-semibold text-slate-900 dark:text-white">
-                {req.employee_name || `Employee #${req.employee_id}`}
+                {req.employee_name || req.emp_id || req.employee_id}
               </span>
-              <span className="rounded bg-slate-100 px-2 py-0.5 text-xs capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                 {req.leave_type}
               </span>
               <span
-                className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
+                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                   statusStyles[req.status] || ""
                 }`}
               >
@@ -44,20 +48,27 @@ export const LeaveTimeline: React.FC<LeaveTimelineProps> = ({
               </span>
             </div>
             <div className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              {req.start_date} → {req.end_date} ({req.days_count} business days)
+              {req.start_date} → {req.end_date} ({req.days} day{req.days === 1 ? "" : "s"})
             </div>
             {req.reason && (
               <div className="mt-1 text-xs text-slate-500">Reason: {req.reason}</div>
             )}
           </div>
 
-          {canApprove && req.status === "pending" && (
+          {req.status === "PENDING" && (
             <div className="flex gap-2">
-              <Button size="sm" onClick={() => onReview(req.id, "approved")}>
-                Approve
-              </Button>
-              <Button size="sm" variant="danger" onClick={() => onReview(req.id, "rejected")}>
-                Reject
+              {canApprove && (
+                <>
+                  <Button size="sm" onClick={() => onApprove(req.id)}>
+                    Approve
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => onReject(req.id)}>
+                    Reject
+                  </Button>
+                </>
+              )}
+              <Button size="sm" variant="secondary" onClick={() => onCancel(req.id)}>
+                Cancel
               </Button>
             </div>
           )}

@@ -1,107 +1,72 @@
-"""Employee, Department, and Onboarding Pydantic schemas."""
+"""Pydantic schemas for Employees and Departments."""
 
 from datetime import date, datetime
 from typing import Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+EmployeeStatus = Literal["ACTIVE", "ON_LEAVE", "TERMINATED"]
 
-class DepartmentBase(BaseModel):
+
+class DepartmentCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    code: str = Field(min_length=2, max_length=20)
     description: Optional[str] = None
-    budget: float = Field(default=0.0, ge=0.0)
 
 
-class DepartmentCreate(DepartmentBase):
-    pass
-
-
-class DepartmentResponse(DepartmentBase):
+class DepartmentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
+    id: UUID
+    name: str
+    description: Optional[str] = None
     created_at: datetime
 
 
-class EmployeeBase(BaseModel):
-    employee_code: str = Field(min_length=2, max_length=32)
-    first_name: str = Field(min_length=1, max_length=100)
-    last_name: str = Field(min_length=1, max_length=100)
+class EmployeeCreate(BaseModel):
+    emp_id: str = Field(min_length=4, max_length=32, description="Employee code like EMP001")
+    full_name: str = Field(min_length=2, max_length=200)
     email: EmailStr
-    phone: Optional[str] = None
-    title: str = Field(min_length=2, max_length=150)
-    department_id: Optional[int] = None
-    manager_id: Optional[int] = None
-    employment_type: Literal["full_time", "part_time", "contractor", "intern"] = "full_time"
-    status: Literal["active", "on_leave", "terminated"] = "active"
-    hire_date: date
-    salary: float = Field(default=0.0, ge=0.0)
-    location: str = "Remote"
-
-
-class EmployeeCreate(EmployeeBase):
-    user_id: Optional[int] = None
+    department_id: UUID
+    designation: str = Field(default="Associate", min_length=2, max_length=150)
+    joining_date: date
+    manager_id: Optional[UUID] = None
+    user_id: Optional[UUID] = None
 
 
 class EmployeeUpdate(BaseModel):
-    first_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
-    last_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=200)
     email: Optional[EmailStr] = None
-    phone: Optional[str] = None
-    title: Optional[str] = Field(default=None, min_length=2, max_length=150)
-    department_id: Optional[int] = None
-    manager_id: Optional[int] = None
-    employment_type: Optional[Literal["full_time", "part_time", "contractor", "intern"]] = None
-    status: Optional[Literal["active", "on_leave", "terminated"]] = None
-    salary: Optional[float] = Field(default=None, ge=0.0)
-    location: Optional[str] = None
+    department_id: Optional[UUID] = None
+    designation: Optional[str] = Field(default=None, min_length=2, max_length=150)
+    joining_date: Optional[date] = None
+    manager_id: Optional[UUID] = None
+    status: Optional[EmployeeStatus] = None
 
 
-class EmployeeResponse(EmployeeBase):
+class EmployeeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
-    user_id: Optional[int] = None
-    department: Optional[DepartmentResponse] = None
+    id: UUID
+    emp_id: str
+    user_id: Optional[UUID] = None
+    full_name: str
+    email: EmailStr
+    department_id: UUID
+    department_name: Optional[str] = None
+    designation: str
+    joining_date: date
+    manager_id: Optional[UUID] = None
+    status: str
     created_at: datetime
     updated_at: datetime
 
 
-class EmployeeListResponse(BaseModel):
-    items: list[EmployeeResponse]
+class EmployeeSearchResult(BaseModel):
+    items: list[EmployeeOut]
     total: int
-    skip: int
-    limit: int
 
 
-class OnboardingTaskCreate(BaseModel):
-    employee_id: int
-    title: str = Field(min_length=2, max_length=200)
-    description: Optional[str] = None
-    category: str = "general"
-    assigned_to: Optional[str] = None
-    due_date: Optional[date] = None
-
-
-class OnboardingTaskUpdate(BaseModel):
-    status: Optional[Literal["pending", "in_progress", "completed"]] = None
-    title: Optional[str] = Field(default=None, min_length=2, max_length=200)
-    description: Optional[str] = None
-    assigned_to: Optional[str] = None
-    due_date: Optional[date] = None
-
-
-class OnboardingTaskResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    employee_id: int
-    title: str
-    description: Optional[str] = None
-    category: str
-    status: str
-    assigned_to: Optional[str] = None
-    due_date: Optional[date] = None
-    completed_at: Optional[datetime] = None
-    created_at: datetime
+class EmployeeCountOut(BaseModel):
+    count: int
+    department: Optional[str] = None

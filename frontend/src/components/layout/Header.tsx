@@ -24,14 +24,12 @@ export const Header: React.FC<{ title: string }> = ({ title }) => {
           <div className="flex items-center gap-3 border-l border-slate-200 pl-3 dark:border-slate-700">
             <div className="text-right">
               <div className="text-sm font-medium text-slate-900 dark:text-white">
-                {user.full_name}
+                {user.email}
               </div>
-              <div className="text-xs capitalize text-slate-500 dark:text-slate-400">
-                {user.role.replace("_", " ")}
-              </div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">{user.role}</div>
             </div>
             <button
-              onClick={logout}
+              onClick={() => void logout()}
               className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950"
               title="Sign out"
             >

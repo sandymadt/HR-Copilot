@@ -1,21 +1,52 @@
-"""HR Analytics routes."""
+"""Analytics REST routes."""
+
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import RoleGuard
 from app.database import get_db
 from app.models.user import User
-from app.schemas.analytics import AnalyticsOverviewResponse
+from app.schemas.analytics import (
+    AnalyticsOverview,
+    DepartmentStats,
+    JoiningTrendPoint,
+    LeaveUtilisation,
+)
 from app.services.analytics_service import AnalyticsService
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
 
-@router.get("/overview", response_model=AnalyticsOverviewResponse)
-def get_analytics_overview(
-    refresh: bool = Query(default=False, description="Bypass Redis analytics cache"),
-    _user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> AnalyticsOverviewResponse:
-    return AnalyticsService(db).get_overview(bypass_cache=refresh)
+@router.get("/overview", response_model=AnalyticsOverview)
+async def get_overview(
+    _user: User = Depends(RoleGuard("HR_EXECUTIVE")),
+    db: AsyncSession = Depends(get_db),
+) -> AnalyticsOverview:
+    return await AnalyticsService(db).get_overview()
+
+
+@router.get("/departments", response_model=list[DepartmentStats])
+async def get_departments(
+    _user: User = Depends(RoleGuard("HR_EXECUTIVE")),
+    db: AsyncSession = Depends(get_db),
+) -> list[DepartmentStats]:
+    return await AnalyticsService(db).get_department_breakdown()
+
+
+@router.get("/leaves", response_model=LeaveUtilisation)
+async def get_leave_utilisation(
+    period: Optional[str] = Query(default=None, description="Month YYYY-MM"),
+    _user: User = Depends(RoleGuard("HR_EXECUTIVE")),
+    db: AsyncSession = Depends(get_db),
+) -> LeaveUtilisation:
+    return await AnalyticsService(db).get_leave_utilisation(period=period)
+
+
+@router.get("/joining-trends", response_model=list[JoiningTrendPoint])
+async def get_joining_trends(
+    _user: User = Depends(RoleGuard("HR_EXECUTIVE")),
+    db: AsyncSession = Depends(get_db),
+) -> list[JoiningTrendPoint]:
+    return await AnalyticsService(db).get_joining_trends()

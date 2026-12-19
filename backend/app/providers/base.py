@@ -1,4 +1,4 @@
-"""Abstract base class and data types for LLM providers."""
+"""Abstract LLMProvider interface and normalized response types."""
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -6,27 +6,32 @@ from typing import Any, Optional
 
 
 @dataclass
-class LLMMessage:
-    role: str
-    content: str
+class ToolCall:
+    """Normalized representation of an LLM tool invocation request."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class LLMResponse:
-    content: str
-    model: str
-    usage: dict[str, int] = field(default_factory=dict)
+    """Normalized completion returned by all provider adapters."""
+
+    text: str
+    tool_calls: list[ToolCall] = field(default_factory=list)
     raw: Optional[Any] = None
 
 
 class LLMProvider(ABC):
-    """Abstract adapter interface for chat-completion LLM backends."""
+    """Vendor-neutral interface for tool-capable chat models."""
 
     @abstractmethod
-    async def generate(
+    async def chat(
         self,
+        *,
         system_prompt: str,
-        messages: list[LLMMessage],
-        temperature: float = 0.2,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
     ) -> LLMResponse:
-        """Generate a completion given a system prompt and conversation history."""
+        """Send messages + neutral JSON-schema tool definitions and return normalized LLMResponse."""

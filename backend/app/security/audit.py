@@ -1,39 +1,32 @@
-"""Audit logging utility for compliance and security traceability."""
+"""Immutable audit logging helper."""
 
-import json
 from typing import Any, Optional
+from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit_log import AuditLog
 
 
-def record_audit_log(
-    db: Session,
+async def log_audit(
+    db: AsyncSession,
     *,
-    user_id: Optional[int],
+    actor_id: Optional[UUID],
     action: str,
-    resource_type: str,
-    resource_id: Optional[str] = None,
-    details: Optional[dict[str, Any] | str] = None,
+    entity_type: str,
+    entity_id: str,
+    details: Optional[dict[str, Any]] = None,
     ip_address: Optional[str] = None,
 ) -> AuditLog:
-    """Persist an audit log entry."""
-    serialized_details: Optional[str]
-    if isinstance(details, dict):
-        serialized_details = json.dumps(details, default=str)
-    else:
-        serialized_details = details
-
+    """Append an immutable audit log row (never updated)."""
     entry = AuditLog(
-        user_id=user_id,
+        actor_id=actor_id,
         action=action,
-        resource_type=resource_type,
-        resource_id=resource_id,
-        details=serialized_details,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        details=details,
         ip_address=ip_address,
     )
     db.add(entry)
-    db.commit()
-    db.refresh(entry)
+    await db.flush()
     return entry

@@ -1,47 +1,43 @@
-"""Authentication and user Pydantic schemas."""
+"""Pydantic schemas for Authentication, Token Rotation, and User Management."""
 
 from datetime import datetime
 from typing import Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-RoleType = Literal["admin", "hr_manager", "manager", "employee"]
-
-
-class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=6)
+RoleType = Literal["ADMIN", "HR_MANAGER", "HR_EXECUTIVE", "EMPLOYEE"]
 
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=6)
-    full_name: str = Field(min_length=2, max_length=255)
-    role: RoleType = "employee"
+    password: str = Field(min_length=6, max_length=128)
+    role: RoleType = "EMPLOYEE"
 
 
-class RefreshRequest(BaseModel):
-    refresh_token: str
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
 
 
-class UserResponse(BaseModel):
+class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
+    id: UUID
     email: EmailStr
-    full_name: str
     role: str
     is_active: bool
     created_at: datetime
+    updated_at: datetime
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    user: UserOut
 
 
 class UserRoleUpdate(BaseModel):
     role: RoleType
     is_active: Optional[bool] = None
-
-
-class TokenResponse(BaseModel):
-    access_token: str
-    refresh_token: str
-    token_type: str = "bearer"
-    user: UserResponse

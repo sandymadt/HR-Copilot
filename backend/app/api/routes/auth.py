@@ -1,146 +1,90 @@
-"""Authentication and user management routes."""
+"""Authentication and Admin User Management routes."""
 
-from fastapi import APIRouter, Depends, Request, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from typing import Any
+from uuid import UUID
 
-from app.api.deps import get_current_user, require_roles
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import RoleGuard, auth_rate_limit, get_current_user
 from app.database import get_db
 from app.models.user import User
+from app.redis_client import get_redis
 from app.schemas.auth import (
     LoginRequest,
-    RefreshRequest,
     RegisterRequest,
-    TokenResponse,
-    UserResponse,
+    TokenPair,
+    UserOut,
     UserRoleUpdate,
 )
-from app.security.audit import record_audit_log
-from app.security.jwt import create_access_token, create_refresh_token, decode_token
-from app.security.password import hash_password, verify_password
-from app.utils.exceptions import ConflictError, NotFoundError, UnauthorizedError
+from app.services.auth_service import AuthService
 
-router = APIRouter(prefix="/auth", tags=["Authentication"])
+router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(
+@router.post("/register", response_model=TokenPair, status_code=status.HTTP_201_CREATED)
+async def register(
     payload: RegisterRequest,
     request: Request,
-    db: Session = Depends(get_db),
-) -> TokenResponse:
-    existing = db.scalar(select(User).where(User.email == payload.email.lower()))
-    if existing:
-        raise ConflictError("A user with this email already exists.")
-
-    # Self-registration defaults to employee unless no users exist yet
-    user_count = len(list(db.scalars(select(User.id).limit(1)).all()))
-    assigned_role = "admin" if user_count == 0 else "employee"
-
-    user = User(
-        email=payload.email.lower(),
-        hashed_password=hash_password(payload.password),
-        full_name=payload.full_name,
-        role=assigned_role,
-        is_active=True,
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    record_audit_log(
-        db,
-        user_id=user.id,
-        action="user.register",
-        resource_type="user",
-        resource_id=str(user.id),
-        ip_address=request.client.host if request.client else None,
-    )
-
-    return TokenResponse(
-        access_token=create_access_token(user.id, user.role),
-        refresh_token=create_refresh_token(user.id, user.role),
-        user=UserResponse.model_validate(user),
-    )
+    _rate: None = Depends(auth_rate_limit),
+    db: AsyncSession = Depends(get_db),
+    redis: Any = Depends(get_redis),
+) -> TokenPair:
+    ip = request.client.host if request.client else None
+    return await AuthService(db, redis).register(payload, ip_address=ip)
 
 
-@router.post("/login", response_model=TokenResponse)
-def login(
+@router.post("/login", response_model=TokenPair)
+async def login(
     payload: LoginRequest,
     request: Request,
-    db: Session = Depends(get_db),
-) -> TokenResponse:
-    user = db.scalar(select(User).where(User.email == payload.email.lower()))
-    if not user or not verify_password(payload.password, user.hashed_password):
-        raise UnauthorizedError("Invalid email or password.")
-    if not user.is_active:
-        raise UnauthorizedError("User account is deactivated.")
-
-    record_audit_log(
-        db,
-        user_id=user.id,
-        action="user.login",
-        resource_type="user",
-        resource_id=str(user.id),
-        ip_address=request.client.host if request.client else None,
-    )
-
-    return TokenResponse(
-        access_token=create_access_token(user.id, user.role),
-        refresh_token=create_refresh_token(user.id, user.role),
-        user=UserResponse.model_validate(user),
-    )
+    _rate: None = Depends(auth_rate_limit),
+    db: AsyncSession = Depends(get_db),
+    redis: Any = Depends(get_redis),
+) -> TokenPair:
+    ip = request.client.host if request.client else None
+    return await AuthService(db, redis).login(payload, ip_address=ip)
 
 
-@router.post("/refresh", response_model=TokenResponse)
-def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    decoded = decode_token(payload.refresh_token, expected_type="refresh")
-    user = db.get(User, int(decoded["sub"]))
-    if not user or not user.is_active:
-        raise UnauthorizedError("Invalid refresh token.")
-    return TokenResponse(
-        access_token=create_access_token(user.id, user.role),
-        refresh_token=create_refresh_token(user.id, user.role),
-        user=UserResponse.model_validate(user),
-    )
+@router.post("/refresh", response_model=TokenPair)
+async def refresh(
+    refresh_token: str = Query(..., min_length=10),
+    db: AsyncSession = Depends(get_db),
+    redis: Any = Depends(get_redis),
+) -> TokenPair:
+    return await AuthService(db, redis).refresh(refresh_token)
 
 
-@router.get("/me", response_model=UserResponse)
-def read_me(current_user: User = Depends(get_current_user)) -> UserResponse:
-    return UserResponse.model_validate(current_user)
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    refresh_token: str = Query(..., min_length=10),
+    db: AsyncSession = Depends(get_db),
+    redis: Any = Depends(get_redis),
+) -> Response:
+    await AuthService(db, redis).logout(refresh_token)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/users", response_model=list[UserResponse])
-def list_users(
-    _admin: User = Depends(require_roles("admin", "hr_manager")),
-    db: Session = Depends(get_db),
-) -> list[UserResponse]:
-    users = list(db.scalars(select(User).order_by(User.id.asc())).all())
-    return [UserResponse.model_validate(u) for u in users]
+@router.get("/me", response_model=UserOut)
+async def me(current_user: User = Depends(get_current_user)) -> UserOut:
+    return UserOut.model_validate(current_user)
 
 
-@router.patch("/users/{user_id}", response_model=UserResponse)
-def update_user_role(
-    user_id: int,
+@router.get("/users", response_model=list[UserOut])
+async def list_users(
+    _admin: User = Depends(RoleGuard("ADMIN")),
+    db: AsyncSession = Depends(get_db),
+    redis: Any = Depends(get_redis),
+) -> list[UserOut]:
+    return await AuthService(db, redis).list_users()
+
+
+@router.patch("/users/{user_id}/role", response_model=UserOut)
+async def update_user_role(
+    user_id: UUID,
     payload: UserRoleUpdate,
-    admin: User = Depends(require_roles("admin")),
-    db: Session = Depends(get_db),
-) -> UserResponse:
-    user = db.get(User, user_id)
-    if not user:
-        raise NotFoundError("User", user_id)
-    user.role = payload.role
-    if payload.is_active is not None:
-        user.is_active = payload.is_active
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    record_audit_log(
-        db,
-        user_id=admin.id,
-        action="user.role_update",
-        resource_type="user",
-        resource_id=str(user.id),
-        details={"role": user.role, "is_active": user.is_active},
-    )
-    return UserResponse.model_validate(user)
+    admin: User = Depends(RoleGuard("ADMIN")),
+    db: AsyncSession = Depends(get_db),
+    redis: Any = Depends(get_redis),
+) -> UserOut:
+    return await AuthService(db, redis).update_user_role(user_id, payload, actor_id=admin.id)

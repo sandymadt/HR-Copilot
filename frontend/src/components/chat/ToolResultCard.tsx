@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { ChevronDown, ChevronRight, Wrench } from "lucide-react";
-import type { ToolExecutionResult } from "../../types";
+import type { ToolResult } from "../../types";
 
-export const ToolResultCard: React.FC<{ toolCall: ToolExecutionResult }> = ({ toolCall }) => {
+export const ToolResultCard: React.FC<{ toolResult: ToolResult }> = ({ toolResult }) => {
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -14,24 +14,24 @@ export const ToolResultCard: React.FC<{ toolCall: ToolExecutionResult }> = ({ to
       >
         <span className="flex items-center gap-1.5">
           <Wrench className="h-3.5 w-3.5 text-brand-600" />
-          MCP Tool: <code className="font-mono">{toolCall.tool_name}</code>
+          MCP Tool: <code className="font-mono">{toolResult.tool_name}</code>
         </span>
         <span className="flex items-center gap-1.5">
           <span
             className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-              toolCall.success
+              toolResult.success
                 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
                 : "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
             }`}
           >
-            {toolCall.success ? "OK" : "ERR"}
+            {toolResult.success ? "OK" : "ERR"}
           </span>
           {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         </span>
       </button>
       {expanded && (
         <pre className="max-h-48 overflow-auto border-t border-slate-200 p-3 font-mono text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-400">
-          {JSON.stringify(toolCall.result, null, 2)}
+          {JSON.stringify(toolResult.result, null, 2)}
         </pre>
       )}
     </div>

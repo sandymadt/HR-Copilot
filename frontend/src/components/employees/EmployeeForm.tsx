@@ -1,30 +1,27 @@
 import React, { useState } from "react";
-import type { Department, EmployeeCreateInput } from "../../types";
+import type { Department, Employee, EmployeeCreateInput } from "../../types";
 import { Button } from "../ui/Button";
 
 interface EmployeeFormProps {
   departments: Department[];
+  initial?: Employee | null;
   onSubmit: (payload: EmployeeCreateInput) => Promise<void>;
   onCancel: () => void;
 }
 
 export const EmployeeForm: React.FC<EmployeeFormProps> = ({
   departments,
+  initial,
   onSubmit,
   onCancel,
 }) => {
   const [form, setForm] = useState<EmployeeCreateInput>({
-    employee_code: `EMP-${Math.floor(100 + Math.random() * 900)}`,
-    first_name: "",
-    last_name: "",
-    email: "",
-    title: "",
-    department_id: departments[0]?.id ?? null,
-    employment_type: "full_time",
-    status: "active",
-    hire_date: new Date().toISOString().slice(0, 10),
-    salary: 100000,
-    location: "Remote",
+    emp_id: initial?.emp_id || `EMP${Math.floor(100 + Math.random() * 900)}`,
+    full_name: initial?.full_name || "",
+    email: initial?.email || "",
+    department_id: initial?.department_id || departments[0]?.id || "",
+    designation: initial?.designation || "",
+    joining_date: initial?.joining_date || new Date().toISOString().slice(0, 10),
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -43,55 +40,42 @@ export const EmployeeForm: React.FC<EmployeeFormProps> = ({
       <div className="grid grid-cols-2 gap-3">
         <input
           required
-          placeholder="First name"
-          value={form.first_name}
-          onChange={(e) => setForm({ ...form, first_name: e.target.value })}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+          disabled={Boolean(initial)}
+          placeholder="Emp ID (e.g. EMP042)"
+          value={form.emp_id}
+          onChange={(e) => setForm({ ...form, emp_id: e.target.value })}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800"
         />
         <input
           required
-          placeholder="Last name"
-          value={form.last_name}
-          onChange={(e) => setForm({ ...form, last_name: e.target.value })}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <input
-          required
-          type="email"
-          placeholder="Work email"
-          value={form.email}
-          onChange={(e) => setForm({ ...form, email: e.target.value })}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-        />
-        <input
-          required
-          placeholder="Employee code"
-          value={form.employee_code}
-          onChange={(e) => setForm({ ...form, employee_code: e.target.value })}
+          placeholder="Full name"
+          value={form.full_name}
+          onChange={(e) => setForm({ ...form, full_name: e.target.value })}
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
         />
       </div>
+      <input
+        required
+        type="email"
+        placeholder="Work email"
+        value={form.email}
+        onChange={(e) => setForm({ ...form, email: e.target.value })}
+        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+      />
       <div className="grid grid-cols-2 gap-3">
         <input
           required
-          placeholder="Job title"
-          value={form.title}
-          onChange={(e) => setForm({ ...form, title: e.target.value })}
+          placeholder="Designation"
+          value={form.designation}
+          onChange={(e) => setForm({ ...form, designation: e.target.value })}
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
         />
         <select
-          value={form.department_id ?? ""}
-          onChange={(e) =>
-            setForm({
-              ...form,
-              department_id: e.target.value ? Number(e.target.value) : null,
-            })
-          }
+          required
+          value={form.department_id}
+          onChange={(e) => setForm({ ...form, department_id: e.target.value })}
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
         >
-          <option value="">No department</option>
           {departments.map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}
@@ -99,28 +83,19 @@ export const EmployeeForm: React.FC<EmployeeFormProps> = ({
           ))}
         </select>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <input
-          required
-          type="date"
-          value={form.hire_date}
-          onChange={(e) => setForm({ ...form, hire_date: e.target.value })}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-        />
-        <input
-          required
-          placeholder="Location"
-          value={form.location}
-          onChange={(e) => setForm({ ...form, location: e.target.value })}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-        />
-      </div>
+      <input
+        required
+        type="date"
+        value={form.joining_date}
+        onChange={(e) => setForm({ ...form, joining_date: e.target.value })}
+        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+      />
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" disabled={submitting}>
-          {submitting ? "Saving..." : "Create Employee"}
+          {submitting ? "Saving..." : initial ? "Update Employee" : "Create Employee"}
         </Button>
       </div>
     </form>

@@ -1,9 +1,10 @@
-"""Generic SQLAlchemy CRUD repository."""
+"""Generic async SQLAlchemy 2.0 CRUD repository."""
 
 from typing import Generic, Optional, Type, TypeVar
+from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import Base
 
@@ -11,31 +12,26 @@ ModelType = TypeVar("ModelType", bound=Base)
 
 
 class BaseRepository(Generic[ModelType]):
-    """Reusable base repository with standard CRUD operations."""
+    """Reusable async repository providing standard CRUD helpers."""
 
-    def __init__(self, model: Type[ModelType], db: Session) -> None:
+    def __init__(self, model: Type[ModelType], db: AsyncSession) -> None:
         self.model = model
         self.db = db
 
-    def get_by_id(self, entity_id: int) -> Optional[ModelType]:
-        return self.db.get(self.model, entity_id)
+    async def get_by_id(self, entity_id: UUID) -> Optional[ModelType]:
+        return await self.db.get(self.model, entity_id)
 
-    def list_all(self, skip: int = 0, limit: int = 100) -> list[ModelType]:
-        stmt = select(self.model).offset(skip).limit(limit)
-        return list(self.db.scalars(stmt).all())
+    async def list_all(self, limit: int = 100, offset: int = 0) -> list[ModelType]:
+        stmt = select(self.model).offset(offset).limit(limit)
+        result = await self.db.scalars(stmt)
+        return list(result.all())
 
-    def create(self, entity: ModelType) -> ModelType:
+    async def save(self, entity: ModelType) -> ModelType:
         self.db.add(entity)
-        self.db.commit()
-        self.db.refresh(entity)
+        await self.db.flush()
+        await self.db.refresh(entity)
         return entity
 
-    def update(self, entity: ModelType) -> ModelType:
-        self.db.add(entity)
-        self.db.commit()
-        self.db.refresh(entity)
-        return entity
-
-    def delete(self, entity: ModelType) -> None:
-        self.db.delete(entity)
-        self.db.commit()
+    async def delete(self, entity: ModelType) -> None:
+        await self.db.delete(entity)
+        await self.db.flush()

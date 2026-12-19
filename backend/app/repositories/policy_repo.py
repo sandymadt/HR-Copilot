@@ -1,42 +1,25 @@
-"""Repository for HRPolicy documents."""
+"""Async repository for HRPolicy and PolicyChunk."""
 
-from typing import Optional
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
-
-from app.models.hr_policy import HRPolicy
+from app.models.hr_policy import HRPolicy, PolicyChunk
 from app.repositories.base import BaseRepository
 
 
 class PolicyRepository(BaseRepository[HRPolicy]):
-    """Data access and keyword retrieval for HR policy documents."""
+    """Data access for policy documents and vector/JSONB chunks."""
 
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(HRPolicy, db)
 
-    def get_by_slug(self, slug: str) -> Optional[HRPolicy]:
-        stmt = select(HRPolicy).where(HRPolicy.slug == slug)
-        return self.db.scalar(stmt)
+    async def list_policies(self) -> list[HRPolicy]:
+        stmt = select(HRPolicy).order_by(HRPolicy.created_at.desc())
+        result = await self.db.scalars(stmt)
+        return list(result.all())
 
-    def list_active(self, category: Optional[str] = None) -> list[HRPolicy]:
-        stmt = select(HRPolicy).where(HRPolicy.is_active.is_(True))
-        if category:
-            stmt = stmt.where(HRPolicy.category == category)
-        return list(self.db.scalars(stmt.order_by(HRPolicy.title.asc())).all())
-
-    def search_keyword(self, query: str) -> list[HRPolicy]:
-        pattern = f"%{query.strip()}%"
-        stmt = (
-            select(HRPolicy)
-            .where(HRPolicy.is_active.is_(True))
-            .where(
-                or_(
-                    HRPolicy.title.ilike(pattern),
-                    HRPolicy.summary.ilike(pattern),
-                    HRPolicy.content.ilike(pattern),
-                    HRPolicy.category.ilike(pattern),
-                )
-            )
-        )
-        return list(self.db.scalars(stmt).all())
+    async def list_all_chunks(self) -> list[PolicyChunk]:
+        stmt = select(PolicyChunk).options(selectinload(PolicyChunk.policy))
+        result = await self.db.scalars(stmt)
+        return list(result.all())

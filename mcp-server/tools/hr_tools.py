@@ -1,77 +1,67 @@
-"""MCP tools for HR policies, analytics, and onboarding."""
+"""MCP Tools 13-15: Policy RAG search, Onboarding checklist, and HR Reports."""
 
-from typing import Any, Optional
+import logging
+from typing import Annotated, Any, Callable
 
-import httpx
+from pydantic import Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.schemas.analytics import HRReport
+from app.schemas.onboarding import OnboardingChecklist
+from app.schemas.policy import PolicyResult
+from app.services.analytics_service import AnalyticsService
+from app.services.onboarding_service import OnboardingService
+from app.services.policy_service import PolicyService
 
-async def search_hr_policies(
-    api_base_url: str,
-    query: str,
-    top_k: int = 3,
-    token: str = "",
-) -> list[dict[str, Any]]:
-    """Search company HR policies using the backend RAG endpoint."""
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.get(
-            f"{api_base_url}/policies/search",
-            params={"q": query, "top_k": top_k},
-            headers=headers,
-        )
-        resp.raise_for_status()
-        return resp.json()
+logger = logging.getLogger(__name__)
 
 
-async def get_hr_analytics(api_base_url: str, token: str = "") -> dict[str, Any]:
-    """Retrieve workforce headcount, department breakdown, and leave trends."""
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.get(f"{api_base_url}/analytics/overview", headers=headers)
-        resp.raise_for_status()
-        return resp.json()
+async def search_hr_policies_tool(
+    db: AsyncSession, query: str, top_k: int = 3
+) -> list[PolicyResult]:
+    """Search HR policy chunks using semantic + keyword RAG."""
+    return await PolicyService(db).search_policies(query=query, top_k=top_k)
 
 
-async def get_onboarding_tasks(
-    api_base_url: str,
-    employee_id: Optional[int] = None,
-    token: str = "",
-) -> list[dict[str, Any]]:
-    """List onboarding tasks for an employee or the entire organization."""
-    params: dict[str, Any] = {}
-    if employee_id is not None:
-        params["employee_id"] = employee_id
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.get(
-            f"{api_base_url}/onboarding/tasks", params=params, headers=headers
-        )
-        resp.raise_for_status()
-        return resp.json()
+async def get_onboarding_checklist_tool(
+    db: AsyncSession, employee_id: str
+) -> OnboardingChecklist:
+    """Get onboarding checklist items and completion percentage for an employee."""
+    return await OnboardingService(db).get_checklist(employee_id)
 
 
-def register_hr_tools(mcp: Any, api_base_url: str) -> None:
-    """Register HR policy, analytics, and onboarding tools on FastMCP."""
+async def generate_hr_report_tool(db: AsyncSession, period: str) -> HRReport:
+    """Generate an HR monthly summary report for period YYYY-MM."""
+    return await AnalyticsService(db).generate_hr_report(period=period)
+
+
+def register_hr_tools(mcp: Any, session_provider: Callable[[], Any]) -> None:
+    """Register HR MCP tools 13-15 onto FastMCP."""
 
     @mcp.tool()
-    async def mcp_search_hr_policies(
-        query: str, top_k: int = 3, auth_token: str = ""
-    ) -> list[dict[str, Any]]:
-        """Search company HR policies and employee handbook."""
-        return await search_hr_policies(
-            api_base_url=api_base_url, query=query, top_k=top_k, token=auth_token
-        )
+    async def search_hr_policies(
+        query: Annotated[str, Field(description="Policy question or search terms")],
+        top_k: Annotated[int, Field(ge=1, le=10, description="Max chunks to return")] = 3,
+    ) -> list[PolicyResult]:
+        """Search uploaded HR policies; returns [] when knowledge base is empty."""
+        logger.info("MCP tool search_hr_policies(%s)", query)
+        async with session_provider() as db:
+            return await search_hr_policies_tool(db, query=query, top_k=top_k)
 
     @mcp.tool()
-    async def mcp_get_hr_analytics(auth_token: str = "") -> dict[str, Any]:
-        """Get current HR headcount metrics and department breakdowns."""
-        return await get_hr_analytics(api_base_url=api_base_url, token=auth_token)
+    async def get_onboarding_checklist(
+        employee_id: Annotated[str, Field(description="Employee ID code such as EMP024")],
+    ) -> OnboardingChecklist:
+        """Return onboarding checklist tasks and completion percentage for an employee."""
+        logger.info("MCP tool get_onboarding_checklist(%s)", employee_id)
+        async with session_provider() as db:
+            return await get_onboarding_checklist_tool(db, employee_id=employee_id)
 
     @mcp.tool()
-    async def mcp_get_onboarding_tasks(
-        employee_id: Optional[int] = None, auth_token: str = ""
-    ) -> list[dict[str, Any]]:
-        """Fetch onboarding checklist items for a new hire."""
-        return await get_onboarding_tasks(
-            api_base_url=api_base_url, employee_id=employee_id, token=auth_token
-        )
+    async def generate_hr_report(
+        period: Annotated[str, Field(description="Reporting month in YYYY-MM format")],
+    ) -> HRReport:
+        """Generate a monthly HR summary including headcount, leaves, and top joining dept."""
+        logger.info("MCP tool generate_hr_report(%s)", period)
+        async with session_provider() as db:
+            return await generate_hr_report_tool(db, period=period)

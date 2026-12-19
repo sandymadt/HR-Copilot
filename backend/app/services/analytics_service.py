@@ -1,127 +1,131 @@
-"""HR Analytics aggregation service."""
+"""Async AnalyticsService computing HR KPIs, department stats, and monthly reports."""
 
-from datetime import date, timedelta
+from collections import Counter
+from datetime import date
+from typing import Optional
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.department import Department
 from app.models.employee import Employee
 from app.models.leave import LeaveRequest
-from app.models.onboarding import OnboardingTask
-from app.redis_client import get_redis_client
 from app.schemas.analytics import (
-    AnalyticsOverviewResponse,
-    DepartmentBreakdown,
-    HeadcountMetric,
-    LeaveTrendPoint,
+    AnalyticsOverview,
+    DepartmentStats,
+    HRReport,
+    JoiningTrendPoint,
+    LeaveUtilisation,
 )
+from app.utils.exceptions import BusinessRuleError
 
 
 class AnalyticsService:
-    """Computes workforce metrics, department breakdowns, and leave trends."""
+    """Computes real-time workforce and leave analytics from SQLAlchemy async queries."""
 
-    CACHE_KEY = "analytics:overview:v1"
-
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: AsyncSession) -> None:
         self.db = db
-        self.cache = get_redis_client()
 
-    def get_overview(self, bypass_cache: bool = False) -> AnalyticsOverviewResponse:
-        if not bypass_cache:
-            cached = self.cache.get_json(self.CACHE_KEY)
-            if cached:
-                return AnalyticsOverviewResponse.model_validate(cached)
-
-        today = date.today()
-        thirty_days_ago = today - timedelta(days=30)
-
-        employees = list(self.db.scalars(select(Employee)).all())
-        total_employees = len(employees)
-        active_employees = sum(1 for e in employees if e.status == "active")
-        on_leave_employees = sum(1 for e in employees if e.status == "on_leave")
-        new_hires = sum(1 for e in employees if e.hire_date >= thirty_days_ago)
-
-        if employees:
-            total_days = sum(max(0, (today - e.hire_date).days) for e in employees)
-            avg_tenure_months = round((total_days / len(employees)) / 30.44, 1)
-        else:
-            avg_tenure_months = 0.0
-
-        pending_leaves = int(
-            self.db.scalar(
-                select(func.count(LeaveRequest.id)).where(LeaveRequest.status == "pending")
+    async def get_overview(self) -> AnalyticsOverview:
+        employees = list((await self.db.scalars(select(Employee))).all())
+        pending = int(
+            await self.db.scalar(
+                select(func.count(LeaveRequest.id)).where(LeaveRequest.status == "PENDING")
             )
             or 0
         )
-
-        total_tasks = int(self.db.scalar(select(func.count(OnboardingTask.id))) or 0)
-        completed_tasks = int(
-            self.db.scalar(
-                select(func.count(OnboardingTask.id)).where(OnboardingTask.status == "completed")
-            )
-            or 0
-        )
-        onboarding_rate = round((completed_tasks / total_tasks) * 100.0, 1) if total_tasks else 100.0
-
-        metrics = HeadcountMetric(
-            total_employees=total_employees,
-            active_employees=active_employees,
-            on_leave_employees=on_leave_employees,
-            pending_leave_requests=pending_leaves,
-            new_hires_last_30_days=new_hires,
-            average_tenure_months=avg_tenure_months,
-            onboarding_completion_rate=onboarding_rate,
+        dept_count = int(await self.db.scalar(select(func.count(Department.id))) or 0)
+        return AnalyticsOverview(
+            total_employees=sum(1 for e in employees if e.status != "TERMINATED"),
+            active_employees=sum(1 for e in employees if e.status == "ACTIVE"),
+            on_leave_employees=sum(1 for e in employees if e.status == "ON_LEAVE"),
+            terminated_employees=sum(1 for e in employees if e.status == "TERMINATED"),
+            pending_leave_approvals=pending,
+            department_count=dept_count,
         )
 
-        # Department breakdown
-        departments = list(self.db.scalars(select(Department).order_by(Department.name)).all())
-        dept_breakdowns: list[DepartmentBreakdown] = []
-        for dept in departments:
-            dept_emps = [e for e in employees if e.department_id == dept.id]
-            avg_salary = (
-                round(sum(e.salary for e in dept_emps) / len(dept_emps), 2) if dept_emps else 0.0
-            )
-            dept_breakdowns.append(
-                DepartmentBreakdown(
-                    department_id=dept.id,
-                    department_name=dept.name,
-                    department_code=dept.code,
-                    headcount=len(dept_emps),
-                    avg_salary=avg_salary,
-                    budget=dept.budget,
+    async def get_department_breakdown(self) -> list[DepartmentStats]:
+        depts = list((await self.db.scalars(select(Department).order_by(Department.name))).all())
+        emps = list((await self.db.scalars(select(Employee))).all())
+        stats: list[DepartmentStats] = []
+        for d in depts:
+            d_emps = [e for e in emps if e.department_id == d.id and e.status != "TERMINATED"]
+            stats.append(
+                DepartmentStats(
+                    department_id=str(d.id),
+                    department_name=d.name,
+                    headcount=len(d_emps),
+                    active_count=sum(1 for e in d_emps if e.status == "ACTIVE"),
+                    on_leave_count=sum(1 for e in d_emps if e.status == "ON_LEAVE"),
                 )
             )
+        return stats
 
-        # Leave trends grouped by YYYY-MM
-        leave_requests = list(self.db.scalars(select(LeaveRequest)).all())
-        monthly: dict[str, dict[str, float | int]] = {}
-        for req in leave_requests:
-            key = req.start_date.strftime("%Y-%m")
-            bucket = monthly.setdefault(
-                key, {"approved_days": 0.0, "pending_requests": 0, "rejected_requests": 0}
-            )
-            if req.status == "approved":
-                bucket["approved_days"] = float(bucket["approved_days"]) + req.days_count
-            elif req.status == "pending":
-                bucket["pending_requests"] = int(bucket["pending_requests"]) + 1
-            elif req.status == "rejected":
-                bucket["rejected_requests"] = int(bucket["rejected_requests"]) + 1
+    async def get_leave_utilisation(self, period: Optional[str] = None) -> LeaveUtilisation:
+        target_period = period or date.today().strftime("%Y-%m")
+        if len(target_period) != 7 or target_period[4] != "-":
+            raise BusinessRuleError("period must use format YYYY-MM.")
 
-        trends = [
-            LeaveTrendPoint(
-                month=month,
-                approved_days=float(vals["approved_days"]),
-                pending_requests=int(vals["pending_requests"]),
-                rejected_requests=int(vals["rejected_requests"]),
-            )
-            for month, vals in sorted(monthly.items())
+        reqs = list((await self.db.scalars(select(LeaveRequest))).all())
+        matching = [r for r in reqs if r.start_date.strftime("%Y-%m") == target_period]
+        return LeaveUtilisation(
+            period=target_period,
+            total_requests=len(matching),
+            approved_requests=sum(1 for r in matching if r.status == "APPROVED"),
+            approved_days=sum(r.days for r in matching if r.status == "APPROVED"),
+            pending_requests=sum(1 for r in matching if r.status == "PENDING"),
+            rejected_requests=sum(1 for r in matching if r.status == "REJECTED"),
+        )
+
+    async def get_joining_trends(self) -> list[JoiningTrendPoint]:
+        emps = list((await self.db.scalars(select(Employee))).all())
+        counts: Counter[str] = Counter()
+        for e in emps:
+            counts[e.joining_date.strftime("%Y-%m")] += 1
+        return [
+            JoiningTrendPoint(month=m, hires=c) for m, c in sorted(counts.items())[-12:]
         ]
 
-        overview = AnalyticsOverviewResponse(
-            metrics=metrics,
-            departments=dept_breakdowns,
-            leave_trends=trends,
+    async def generate_hr_report(self, period: str) -> HRReport:
+        if len(period) != 7 or period[4] != "-":
+            raise BusinessRuleError("period must use format YYYY-MM.")
+
+        emps = list(
+            (
+                await self.db.scalars(
+                    select(Employee).options(selectinload(Employee.department))
+                )
+            ).all()
         )
-        self.cache.set_json(self.CACHE_KEY, overview.model_dump(), ttl_seconds=120)
-        return overview
+        active_or_leave = [e for e in emps if e.status != "TERMINATED"]
+        pending = int(
+            await self.db.scalar(
+                select(func.count(LeaveRequest.id)).where(LeaveRequest.status == "PENDING")
+            )
+            or 0
+        )
+
+        dept_counts: dict[str, int] = {}
+        joining_counts: Counter[str] = Counter()
+        for e in active_or_leave:
+            dname = e.department.name if e.department else "Unassigned"
+            dept_counts[dname] = dept_counts.get(dname, 0) + 1
+            if e.joining_date.strftime("%Y-%m") == period:
+                joining_counts[dname] += 1
+
+        if not joining_counts and dept_counts:
+            top_dept = max(dept_counts.items(), key=lambda item: item[1])[0]
+        elif joining_counts:
+            top_dept = joining_counts.most_common(1)[0][0]
+        else:
+            top_dept = None
+
+        return HRReport(
+            period=period,
+            total_employees=len(active_or_leave),
+            employees_on_leave=sum(1 for e in active_or_leave if e.status == "ON_LEAVE"),
+            pending_approvals=pending,
+            dept_counts=dept_counts,
+            top_joining_dept=top_dept,
+        )
