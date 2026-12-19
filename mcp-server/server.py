@@ -3,7 +3,6 @@
 import os
 
 from mcp.server.fastmcp import FastMCP
-
 from prompts.hr_prompts import register_hr_prompts
 from resources.handbook import register_hr_resources
 from tools.employee_tools import register_employee_tools

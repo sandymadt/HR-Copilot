@@ -2,10 +2,12 @@
 
 from fastapi import APIRouter
 
-from app.api.routes.ai import policies_router, router as ai_router
+from app.api.routes.ai import policies_router
+from app.api.routes.ai import router as ai_router
 from app.api.routes.analytics import router as analytics_router
 from app.api.routes.auth import router as auth_router
-from app.api.routes.employees import onboarding_router, router as employees_router
+from app.api.routes.employees import onboarding_router
+from app.api.routes.employees import router as employees_router
 from app.api.routes.health import router as health_router
 from app.api.routes.leaves import router as leaves_router
 

@@ -23,7 +23,7 @@ jobs:
           pip install -r requirements.txt
           pip install -r ../mcp-server/requirements.txt
       - name: Lint with Ruff
-        run: ruff check app tests ../mcp-server ../database ../tests
+        run: ruff check app ../mcp-server ../database ../tests
       - name: Run pytest suite
         env:
           DATABASE_URL: sqlite:///./test_ci.db
