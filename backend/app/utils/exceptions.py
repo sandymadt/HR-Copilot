@@ -1,11 +1,11 @@
-"""Custom domain exceptions and FastAPI exception handlers."""
+"""Domain exceptions and consistent JSON error handler."""
 
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 
 class AppException(Exception):
-    """Base application exception."""
+    """Base domain exception mapped to a structured JSON error payload."""
 
     def __init__(self, message: str, status_code: int = status.HTTP_400_BAD_REQUEST) -> None:
         self.message = message
@@ -14,42 +14,43 @@ class AppException(Exception):
 
 
 class NotFoundError(AppException):
-    """Raised when a requested resource does not exist."""
+    """Raised when a requested entity does not exist (404)."""
 
-    def __init__(self, resource: str, identifier: object) -> None:
-        super().__init__(
-            f"{resource} with id '{identifier}' was not found.",
-            status_code=status.HTTP_404_NOT_FOUND,
-        )
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=status.HTTP_404_NOT_FOUND)
 
 
 class ConflictError(AppException):
-    """Raised on duplicate or conflicting state changes."""
+    """Raised when a unique constraint or state conflict occurs (409)."""
 
     def __init__(self, message: str) -> None:
         super().__init__(message, status_code=status.HTTP_409_CONFLICT)
 
 
-class UnauthorizedError(AppException):
-    """Raised when authentication fails."""
+class BusinessRuleError(AppException):
+    """Raised when domain validation or business invariants fail (422)."""
 
-    def __init__(self, message: str = "Could not validate credentials.") -> None:
-        super().__init__(message, status_code=status.HTTP_401_UNAUTHORIZED)
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
 
-class ForbiddenError(AppException):
-    """Raised when a user lacks permission for an action."""
+class UnauthorizedActionError(AppException):
+    """Raised when a caller is forbidden or unauthenticated (403/401)."""
 
-    def __init__(self, message: str = "Insufficient permissions.") -> None:
-        super().__init__(message, status_code=status.HTTP_403_FORBIDDEN)
+    def __init__(
+        self,
+        message: str = "You are not authorized to perform this action.",
+        status_code: int = status.HTTP_403_FORBIDDEN,
+    ) -> None:
+        super().__init__(message, status_code=status_code)
 
 
 def register_exception_handlers(app: FastAPI) -> None:
-    """Attach global AppException handler to FastAPI app."""
+    """Register global handler converting AppException into {"error": ...}."""
 
     @app.exception_handler(AppException)
     async def handle_app_exception(_request: Request, exc: AppException) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content={"detail": exc.message},
+            content={"error": exc.message},
         )
